@@ -1,0 +1,1252 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Copyright (c) 2026 Dorian Gaensslen
+# ***************************************************************************
+# *  VInlayCore.py  -  V-Carve-Inlay (Stempel-Intarsie) fuer FreeCAD 1.1 CAM
+# *
+# *  Legt im aktuellen Dokument ein Inlay-Objekt und zwei normale CAM-Jobs an:
+# *    "<Name> Tasche"  (Grundholz, weiblich)
+# *    "<Name> Stempel" (gespiegelter Stempel, maennlich)
+# *  Je Job: Ausraeumfraeser (optional) und V-Bit mit den echten Werkzeugen.
+# *  Die V-Bit-Bahn wird ueber "Extra Offset" auf die wirksame Breite gesetzt.
+# *
+# *  Begriffe:
+# *    Taschentiefe D, Leimspalt g (glue gap), Oberflaechenspalt s (surface gap)
+# *    Eintauchtiefe t = D - g, Stempelhoehe h = t + s
+# *    Stempel-Offset o = t * tan(Winkel/2) (+ Passungskorrektur)
+# *  Nullpunkt: X/Y = Mitte des Logos, Z = Oberseite des jeweiligen Holzes.
+# ***************************************************************************
+__version__ = "2.0"
+
+import importlib
+import json
+import math
+import os
+import re
+import time
+import xml.etree.ElementTree as ET
+
+import FreeCAD as App
+import Part
+
+try:
+    import FreeCADGui as Gui
+except ImportError:  # Konsole ohne GUI
+    Gui = None
+
+from shapely import affinity
+from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
+from shapely.ops import unary_union
+
+try:
+    translate = App.Qt.translate
+except AttributeError:  # ausserhalb von FreeCAD (Tests)
+    def translate(context, text):
+        return text
+
+
+def QT_TRANSLATE_NOOP(context, text):
+    """Markiert Texte fuer die Uebersetzung; FreeCAD uebersetzt sie selbst (Eigenschaften, Befehle)."""
+    return text
+
+
+def kind_label(kind):
+    """Anzeigename fuer die interne Job-Art ("Tasche"/"Stempel" bleiben als Schluessel unveraendert)."""
+    return {"Tasche": translate("VInlay", "Pocket"), "Stempel": translate("VInlay", "Plug")}.get(kind, kind)
+
+PREF_PATH = "User parameter:BaseApp/Preferences/Mod/VInlay"
+Q = 16  # Kreisaufloesung fuer shapely-Offsets
+
+DEFAULTS = dict(
+    source="svg",              # "svg" oder "selection"
+    svg_path="",
+    width=0.0,                 # 0 = Originalgroesse
+    origin="center",           # Nullpunkt X/Y: "center" = Brettmitte, "corner" = Ecke vorne links; Z0 = Brettoberflaeche
+    depth=2.0,                 # Taschentiefe D
+    glue_gap=0.5,              # Leimspalt g
+    surface_gap=0.5,           # Oberflaechenspalt s
+    fit_adjust=0.0,            # + = Stempel kleiner (lockerer)
+    corner_r=0.0,              # 0 = automatisch
+    male_margin=15.0,          # Ausraeumrand um das Logo am Stempel
+    female_board_margin=30.0,  # nur fuer Modell/Rohteil
+    male_board_margin=30.0,
+    female_board_thickness=20.0,
+    male_board_thickness=8.0,
+    vbit_id="",                # "" = eigener V-Bit
+    vbit_angle=30.0,
+    vbit_tip=0.3,
+    vbit_shank=3.175,          # Schaftdurchmesser des eigenen V-Bits
+    rpm_v=18000, feed_v=800.0, plunge_v=150.0, stepdown_v=1.0, stepover_v=0.0,  # 0 = auto
+    use_clear=True,
+    clear_id="",               # "" = eigener Schaftfraeser
+    clear_d=4.0,
+    rpm_c=18000, feed_c=1500.0, plunge_c=250.0, stepdown_c=2.0, stepover_c=60.0,
+    name="Inlay",
+    export=False,              # G-Code gleich schreiben
+    outdir="",
+    prefix="",
+    post="grbl",
+    make_female=True,
+    make_male=True,
+    check=True,
+)
+
+
+def log(msg):
+    App.Console.PrintMessage("[V-Inlay] " + msg + "\n")
+    if Gui:
+        Gui.updateGui()
+
+
+# =========================================================================
+# SVG-Leser (Pfade, Rechtecke, Kreise, Ellipsen, Polygone; nonzero/evenodd)
+# =========================================================================
+_NUM = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
+_TOK = re.compile(r"[MmZzLlHhVvCcSsQqTtAa]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
+_UNIT = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72, "pc": 25.4 / 6, "px": 25.4 / 96, "": 25.4 / 96}
+
+
+def _mul(a, b):
+    return (a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+            a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+            a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5])
+
+
+def _transform(s):
+    m = (1, 0, 0, 1, 0, 0)
+    for name, args in re.findall(r"(\w+)\s*\(([^)]*)\)", s or ""):
+        v = [float(x) for x in _NUM.findall(args)]
+        if name == "matrix" and len(v) >= 6:
+            t = tuple(v[:6])
+        elif name == "translate" and v:
+            t = (1, 0, 0, 1, v[0], v[1] if len(v) > 1 else 0)
+        elif name == "scale" and v:
+            t = (v[0], 0, 0, v[1] if len(v) > 1 else v[0], 0, 0)
+        elif name == "rotate" and v:
+            a = math.radians(v[0])
+            t = (math.cos(a), math.sin(a), -math.sin(a), math.cos(a), 0, 0)
+            if len(v) >= 3:
+                t = _mul(_mul((1, 0, 0, 1, v[1], v[2]), t), (1, 0, 0, 1, -v[1], -v[2]))
+        elif name == "skewX" and v:
+            t = (1, 0, math.tan(math.radians(v[0])), 1, 0, 0)
+        elif name == "skewY" and v:
+            t = (1, math.tan(math.radians(v[0])), 0, 1, 0, 0)
+        else:
+            continue
+        m = _mul(m, t)
+    return m
+
+
+def _apply(m, pts):
+    return [(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]) for x, y in pts]
+
+
+def _style(el, parent):
+    st = dict(parent)
+    for k in ("fill", "fill-rule", "display", "visibility"):
+        if el.get(k) is not None:
+            st[k] = el.get(k).strip()
+    for part in (el.get("style") or "").split(";"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            st[k.strip()] = v.strip()
+    return st
+
+
+def _bezier(p0, p1, p2, p3, step):
+    L = math.dist(p0, p1) + math.dist(p1, p2) + math.dist(p2, p3)
+    n = max(4, min(400, int(L / step) + 1))
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        u = 1 - t
+        out.append((u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
+                    u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1]))
+    return out
+
+
+def _arc(p0, rx, ry, phi, fa, fs, p1, step):
+    if rx == 0 or ry == 0:
+        return [p1]
+    rx, ry = abs(rx), abs(ry)
+    c, s = math.cos(math.radians(phi)), math.sin(math.radians(phi))
+    dx, dy = (p0[0] - p1[0]) / 2, (p0[1] - p1[1]) / 2
+    x1, y1 = c * dx + s * dy, -s * dx + c * dy
+    lam = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry)
+    if lam > 1:
+        rx, ry = rx * math.sqrt(lam), ry * math.sqrt(lam)
+    num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1
+    den = rx * rx * y1 * y1 + ry * ry * x1 * x1
+    k = math.sqrt(max(0.0, num / den)) if den else 0.0
+    if fa == fs:
+        k = -k
+    cx1, cy1 = k * rx * y1 / ry, -k * ry * x1 / rx
+    cx = c * cx1 - s * cy1 + (p0[0] + p1[0]) / 2
+    cy = s * cx1 + c * cy1 + (p0[1] + p1[1]) / 2
+
+    def ang(ux, uy, vx, vy):
+        a = math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+        return a
+
+    t1 = ang(1, 0, (x1 - cx1) / rx, (y1 - cy1) / ry)
+    dt = ang((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry)
+    if not fs and dt > 0:
+        dt -= 2 * math.pi
+    elif fs and dt < 0:
+        dt += 2 * math.pi
+    n = max(4, min(400, int(abs(dt) * max(rx, ry) / step) + 1))
+    out = []
+    for i in range(1, n + 1):
+        t = t1 + dt * i / n
+        x, y = rx * math.cos(t), ry * math.sin(t)
+        out.append((c * x - s * y + cx, s * x + c * y + cy))
+    return out
+
+
+def _path_subpaths(d, step):
+    toks = _TOK.findall(d or "")
+    subs, cur = [], []
+    i, cmd = 0, None
+    x = y = sx = sy = 0.0
+    lc = None  # letzter Kontrollpunkt (C/S bzw. Q/T)
+    prev = None
+
+    def num():
+        nonlocal i
+        v = float(toks[i])
+        i += 1
+        return v
+
+    while i < len(toks):
+        if re.match(r"[A-Za-z]", toks[i]):
+            cmd = toks[i]
+            i += 1
+            if cmd in "Zz":
+                if cur:
+                    subs.append(cur)
+                cur = []
+                x, y = sx, sy
+                prev = cmd
+                continue
+        if cmd is None:
+            i += 1
+            continue
+        rel = cmd.islower()
+        C = cmd.upper()
+        ox, oy = (x, y) if rel else (0.0, 0.0)
+        if C == "M":
+            if cur:
+                subs.append(cur)
+            x, y = ox + num(), oy + num()
+            sx, sy = x, y
+            cur = [(x, y)]
+            cmd = "l" if rel else "L"
+        elif C == "L":
+            x, y = ox + num(), oy + num()
+            cur.append((x, y))
+        elif C == "H":
+            x = ox + num()
+            cur.append((x, y))
+        elif C == "V":
+            y = (y if rel else 0.0) + num()
+            cur.append((x, y))
+        elif C == "C":
+            p1 = (ox + num(), oy + num())
+            p2 = (ox + num(), oy + num())
+            p3 = (ox + num(), oy + num())
+            cur += _bezier((x, y), p1, p2, p3, step)
+            lc, (x, y) = p2, p3
+        elif C == "S":
+            p1 = (2 * x - lc[0], 2 * y - lc[1]) if prev and prev.upper() in "CS" and lc else (x, y)
+            p2 = (ox + num(), oy + num())
+            p3 = (ox + num(), oy + num())
+            cur += _bezier((x, y), p1, p2, p3, step)
+            lc, (x, y) = p2, p3
+        elif C in "QT":
+            if C == "Q":
+                q = (ox + num(), oy + num())
+            else:
+                q = (2 * x - lc[0], 2 * y - lc[1]) if prev and prev.upper() in "QT" and lc else (x, y)
+            p3 = (ox + num(), oy + num())
+            p1 = (x + 2 / 3 * (q[0] - x), y + 2 / 3 * (q[1] - y))
+            p2 = (p3[0] + 2 / 3 * (q[0] - p3[0]), p3[1] + 2 / 3 * (q[1] - p3[1]))
+            cur += _bezier((x, y), p1, p2, p3, step)
+            lc, (x, y) = q, p3
+        elif C == "A":
+            rx, ry, phi = num(), num(), num()
+            fa, fs = int(num()), int(num())
+            p3 = (ox + num(), oy + num())
+            cur += _arc((x, y), rx, ry, phi, fa, fs, p3, step)
+            x, y = p3
+        else:
+            i += 1
+        prev = cmd
+    if cur:
+        subs.append(cur)
+    return [s for s in subs if len(s) >= 3]
+
+
+def _fill_geometry(subpaths, rule):
+    polys = []
+    for pts in subpaths:
+        a = sum(pts[k][0] * pts[k - 1][1] - pts[k - 1][0] * pts[k][1] for k in range(len(pts))) / 2
+        if abs(a) < 1e-12:
+            continue
+        polys.append((a, Polygon(pts).buffer(0)))
+    if not polys:
+        return None
+    if rule == "evenodd":
+        g = polys[0][1]
+        for _, p in polys[1:]:
+            g = g.symmetric_difference(p)
+        return g
+    # nonzero (Naeherung): gleiche Drehrichtung wie die groesste Kontur = Flaeche,
+    # Gegenrichtung = Loch
+    sgn = 1 if max(polys, key=lambda t: abs(t[0]))[0] > 0 else -1
+    outer = unary_union([p for a, p in polys if a * sgn > 0])
+    holes = unary_union([p for a, p in polys if a * sgn < 0])
+    return outer.difference(holes) if not holes.is_empty else outer
+
+
+def read_svg(path):
+    """Liest gefuellte Formen einer SVG-Datei. Rueckgabe: shapely-Geometrie in mm (y nach oben), Warnungen."""
+    root = ET.parse(path).getroot()
+    warn = []
+
+    def L(v):
+        m = re.match(r"\s*([-+]?[\d.eE+-]+)\s*([a-z%]*)", v or "")
+        if not m:
+            return None
+        return float(m.group(1)) * _UNIT.get(m.group(2), 25.4 / 96)
+
+    vb = [float(v) for v in _NUM.findall(root.get("viewBox") or "")]
+    w_mm, h_mm = L(root.get("width")), L(root.get("height"))
+    if len(vb) == 4:
+        sx = (w_mm / vb[2]) if w_mm else 25.4 / 96
+        sy = (h_mm / vb[3]) if h_mm else sx
+        rootm = (sx, 0, 0, sy, -vb[0] * sx, -vb[1] * sy)
+        diag = math.hypot(vb[2], vb[3])
+    else:
+        rootm = (25.4 / 96, 0, 0, 25.4 / 96, 0, 0)
+        diag = math.hypot(w_mm or 1000, h_mm or 1000) / (25.4 / 96)
+    step = max(diag / 6000.0, 1e-6)
+    geoms = []
+    skipped = {"text": 0, "use": 0, "nofill": 0}
+
+    def walk(el, m, st):
+        tag = el.tag.split("}")[-1]
+        if tag in ("defs", "clipPath", "mask", "symbol", "metadata", "title", "desc", "namedview", "marker", "pattern", "style"):
+            return
+        st = _style(el, st)
+        if st.get("display") == "none" or st.get("visibility") == "hidden":
+            return
+        m = _mul(m, _transform(el.get("transform")))
+        subs = None
+        if tag == "path":
+            subs = _path_subpaths(el.get("d"), step)
+        elif tag == "rect":
+            x0, y0 = float(el.get("x", 0)), float(el.get("y", 0))
+            w, h = float(el.get("width", 0)), float(el.get("height", 0))
+            subs = [[(x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)]]
+        elif tag in ("circle", "ellipse"):
+            cx, cy = float(el.get("cx", 0)), float(el.get("cy", 0))
+            rx = float(el.get("r", el.get("rx", 0)))
+            ry = float(el.get("r", el.get("ry", 0)))
+            n = max(16, min(720, int(2 * math.pi * max(rx, ry) / step)))
+            subs = [[(cx + rx * math.cos(2 * math.pi * k / n), cy + ry * math.sin(2 * math.pi * k / n)) for k in range(n)]]
+        elif tag in ("polygon", "polyline"):
+            v = [float(x) for x in _NUM.findall(el.get("points") or "")]
+            subs = [list(zip(v[0::2], v[1::2]))]
+        elif tag in ("text", "flowRoot"):
+            skipped["text"] += 1
+            return
+        elif tag == "use":
+            skipped["use"] += 1
+            return
+        if subs is not None:
+            if st.get("fill", "black") == "none":
+                skipped["nofill"] += 1
+                return
+            g = _fill_geometry([_apply(m, s) for s in subs if len(s) >= 3], st.get("fill-rule", "nonzero"))
+            if g is not None and not g.is_empty:
+                geoms.append(g)
+            return
+        for ch in el:
+            walk(ch, m, st)
+
+    walk(root, rootm, {})
+    if skipped["text"]:
+        warn.append(translate("VInlay", "{n} text element(s) ignored - convert text to paths first.").format(n=skipped['text']))
+    if skipped["use"]:
+        warn.append(translate("VInlay", "{n} <use> element(s) ignored.").format(n=skipped['use']))
+    if skipped["nofill"]:
+        warn.append(translate("VInlay", "{n} element(s) without fill (outline only) ignored.").format(n=skipped['nofill']))
+    if not geoms:
+        raise RuntimeError(translate("VInlay", "No filled shapes found in the SVG."))
+    S = unary_union(geoms)
+    return affinity.scale(S, 1, -1, origin=(0, 0)), warn
+
+
+def read_selection(sel=None):
+    """Flaechen/geschlossene Konturen von FreeCAD-Objekten (XY-Ebene)."""
+    if sel is None:
+        sel = Gui.Selection.getSelection() if Gui else []
+    if not sel:
+        raise RuntimeError(translate("VInlay", "Nothing selected."))
+    geoms = []
+    for o in sel:
+        sh = o.Shape
+        faces = sh.Faces
+        if faces:
+            for f in faces:
+                rings = [[(v.x, v.y) for v in w.discretize(Deflection=0.005)] for w in f.Wires]
+                g = Polygon(rings[0]).buffer(0)
+                for r in rings[1:]:
+                    g = g.difference(Polygon(r).buffer(0))
+                geoms.append(g)
+        else:
+            subs = [[(v.x, v.y) for v in w.discretize(Deflection=0.005)] for w in sh.Wires if w.isClosed()]
+            g = _fill_geometry(subs, "evenodd")
+            if g is not None:
+                geoms.append(g)
+    if not geoms:
+        raise RuntimeError(translate("VInlay", "The selection contains no faces or closed outlines."))
+    return unary_union(geoms), []
+
+
+# =========================================================================
+# Kennwerte und Geometrie
+# =========================================================================
+def derive(p):
+    """Abgeleitete Werte. Wirft ValueError bei unsinnigen Eingaben."""
+    if not 5 <= p["vbit_angle"] <= 150:
+        raise ValueError(translate("VInlay", "The V-bit angle must be between 5 and 150 degrees."))
+    if p["vbit_tip"] < 0:
+        raise ValueError(translate("VInlay", "The V-bit tip must not be negative."))
+    if p["depth"] <= 0:
+        raise ValueError(translate("VInlay", "The pocket depth must be greater than 0."))
+    if p["glue_gap"] < 0 or p["surface_gap"] < 0:
+        raise ValueError(translate("VInlay", "Gaps must not be negative."))
+    if p["glue_gap"] >= p["depth"]:
+        raise ValueError(translate("VInlay", "The glue gap must be smaller than the pocket depth."))
+    T = math.tan(math.radians(p["vbit_angle"]) / 2)
+    D, g, s, tip = p["depth"], p["glue_gap"], p["surface_gap"], p["vbit_tip"]
+    t = D - g
+    off = t * T + p["fit_adjust"]
+    h = t + s
+    wD = tip + 2 * D * T
+    wH = tip + 2 * h * T
+    # kleinster sinnvoller Eckenradius: halbe V-Bit-Breite an der Oberflaeche (Tasche bzw. Stempel)
+    r_min = math.ceil(max(wD, wH) / 2 / 0.05 - 1e-9) * 0.05
+    r = max(p["corner_r"], r_min)
+    stock_f = ((t * T + 0.05) + (tip + D * T - 0.05)) / 2
+    stock_m = ((t * T + 0.05) + (tip + h * T - 0.05)) / 2
+    so_f = (tip + 2 * T * 0.8 * g) / wD if g > 0 else tip / wD
+    so_m = (tip + 2 * T * 0.8 * s) / wH if s > 0 else tip / wH
+    so_auto = max(10, min(50, int(math.floor(100 * min(so_f, so_m)))))
+    so_v = p["stepover_v"] if p["stepover_v"] > 0 else so_auto
+    return dict(T=T, t=t, offset=off, h=h, wD=wD, wH=wH, corner_r=r, corner_r_min=r_min,
+                corner_r_clamped=0 < p["corner_r"] < r_min, stock_f=stock_f, stock_m=stock_m,
+                stepover_v=so_v, stepover_v_auto=so_auto,
+                clear_r=p["clear_d"] / 2 if p["use_clear"] else 0.0,
+                ridge_f=(so_v / 100 * wD - tip) / (2 * T), ridge_m=(so_v / 100 * wH - tip) / (2 * T))
+
+
+def summary_text(p, d):
+    return (translate("VInlay", "Insertion depth of the plug: {t:.2f} mm\nPlug smaller per side by: {o:.3f} mm\nPlug height (cutting depth plug): {h:.2f} mm\nV-bit width at the surface: base board {wd:.3f} mm, plug {wh:.3f} mm\nCorner radius: {r:.2f} mm\nV-bit stepover: {so:.0f} % (auto {sa} %), max. ridge {rg:.2f} mm").format(t=d['t'], o=d['offset'], h=d['h'], wd=d['wD'], wh=d['wH'], r=d['corner_r'], so=d['stepover_v'], sa=d['stepover_v_auto'], rg=max(d['ridge_f'], d['ridge_m'])))
+
+
+def _open(g, r):
+    return g.buffer(-r, quad_segs=Q).buffer(r, quad_segs=Q)
+
+
+def _close(g, r):
+    return g.buffer(r, quad_segs=Q).buffer(-r, quad_segs=Q)
+
+
+def _split(region, stock, vd, R):
+    if R <= 0:
+        return None, region
+    em = region.buffer(-stock, quad_segs=Q)
+    reached = _open(em, R) if not em.is_empty else em
+    un = region.difference(reached)
+    v = region.intersection(un.buffer(max(1.0, 0.75 * vd), quad_segs=Q))
+    return em, v
+
+
+def build_regions(S, p, d):
+    S = _open(_close(_open(S, d["corner_r"]), d["corner_r"]), d["corner_r"])
+    M = affinity.scale(S, -1, 1, origin=(0, 0))
+    I = M.buffer(-d["offset"], quad_segs=Q)
+    x0, y0, x1, y1 = M.bounds
+    m = p["male_margin"]
+    rect = box(x0 - m, y0 - m, x1 + m, y1 + m)
+    C = rect.difference(I)
+    f_em, f_v = _split(S, d["stock_f"], d["wD"], d["clear_r"])
+    m_em, m_v = _split(C, d["stock_m"], d["wH"], d["clear_r"])
+    return dict(female=S, female_em=f_em, female_v=f_v, islands=I, rect=rect,
+                male=C, male_em=m_em, male_v=m_v)
+
+
+
+# Abgleich mit den von FreeCAD berechneten Zykluszeiten (Anfahren, Rueckzuege, Rampen)
+EST_FACTOR_CLEAR, EST_FACTOR_V = 1.4, 1.6
+
+
+def estimate_times(S_raw, p):
+    """Grobe Fraeszeit in Minuten, ohne Fraeswege zu berechnen: Flaeche / Bahnabstand x Ebenen / Vorschub.
+    Liefert {True: {...}, False: {...}} fuer mit / ohne Schaftfraeser, je
+    {'female': (min_schaft, min_vbit), 'male': (min_schaft, min_vbit)}."""
+    x0, y0, x1, y1 = S_raw.bounds
+    sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
+    S = affinity.scale(S_raw, sc, sc, origin=(0, 0))
+    res = {}
+    for uc in (True, False):
+        q = dict(p, use_clear=uc)
+        d = derive(q)
+        r = build_regions(S, q, d)
+        out = {}
+        for side, depth, w in (("female", q["depth"], d["wD"]), ("male", d["h"], d["wH"])):
+            em, v = r[side + "_em"], r[side + "_v"]
+            tc = 0.0
+            if uc and em is not None and not em.is_empty:
+                reached = _open(em, d["clear_r"])
+                step = max(0.05, q["clear_d"] * q["stepover_c"] / 100.0)
+                layers = max(1, math.ceil(depth / max(0.05, q["stepdown_c"]) - 1e-9))
+                tc = (reached.area / step + reached.length) * layers / max(1.0, q["feed_c"]) * EST_FACTOR_CLEAR
+            stepv = max(0.02, d["stepover_v"] / 100.0 * w)
+            layv = max(1, math.ceil(depth / max(0.05, q["stepdown_v"]) - 1e-9))
+            tv = (v.area / stepv + v.length) * layv / max(1.0, q["feed_v"]) * EST_FACTOR_V if not v.is_empty else 0.0
+            out[side] = (tc, tv)
+        res[uc] = out
+    return res
+
+
+def _polys(g, min_area=0.05):
+    if g is None or g.is_empty:
+        return []
+    return [q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > min_area]
+
+
+def _faces(g, z):
+    out = []
+    for poly in _polys(g.simplify(0.01) if g is not None else g):
+        rings = [poly.exterior.coords] + [r.coords for r in poly.interiors]
+        wires = []
+        for r in rings:
+            pts = [App.Vector(x, y, z) for x, y in r]
+            if (pts[0] - pts[-1]).Length > 1e-9:
+                pts.append(pts[0])
+            wires.append(Part.makePolygon(pts))
+        out.append(Part.makeFace(wires, "Part::FaceMakerBullseye"))
+    return out
+
+
+def _board(region, outline, margin, thickness, depth):
+    x0, y0, x1, y1 = outline.bounds
+    sx, sy = x1 - x0 + 2 * margin, y1 - y0 + 2 * margin
+    b = Part.makeBox(sx, sy, thickness, App.Vector((x0 + x1) / 2 - sx / 2, (y0 + y1) / 2 - sy / 2, -thickness))
+    tools = [f.extrude(App.Vector(0, 0, depth + 1)) for f in _faces(region, -depth)]
+    return b.cut(Part.makeCompound(tools)) if tools else b
+
+
+# =========================================================================
+# Werkzeuge
+# =========================================================================
+def library_tools(kind):
+    """[(id, label, props)] der Werkzeugbibliothek; kind = 'vbit' oder 'endmill'."""
+    out = []
+    try:
+        from Path.Tool.camassets import cam_assets
+        for tb in cam_assets.fetch(asset_type="toolbit", store="local", depth=0):
+            try:
+                shape = tb.get_shape_name().lower()
+            except Exception:
+                continue
+            if kind == "vbit" and shape != "vbit":
+                continue
+            if kind == "endmill" and shape != "endmill":
+                continue
+
+            def val(k):
+                try:
+                    q = tb.get_property(k)
+                    return float(q.Value) if hasattr(q, "Value") else float(q)
+                except Exception:
+                    return None
+            out.append((tb.get_id(), tb.label, dict(Diameter=val("Diameter"), CuttingEdgeAngle=val("CuttingEdgeAngle"),
+                                                    TipDiameter=val("TipDiameter"), CuttingEdgeHeight=val("CuttingEdgeHeight"))))
+    except Exception as e:
+        log(translate("VInlay", "Tool library not readable: {e}").format(e=e))
+    return sorted(out, key=lambda t: t[1].lower())
+
+
+def _make_toolbit(doc, lib_id, shape_file, props, label, lib_suffix=""):
+    """Bibliothekswerkzeug (unveraendert) oder eigenes Werkzeug mit props."""
+    from Path.Tool.toolbit import ToolBit
+    bit = None
+    if lib_id:
+        try:
+            from Path.Tool.camassets import cam_assets
+            a = cam_assets.get(f"toolbit://{lib_id}")
+            bit = ToolBit.from_dict(a.to_dict())
+            label = a.label + lib_suffix
+            props = {}
+        except Exception as e:
+            log(translate("VInlay", "Tool {id} not found ({e}), using custom values.").format(id=lib_id, e=e))
+    if bit is None:
+        bit = ToolBit.from_shape_id(shape_file)
+    t = bit.attach_to_doc(doc=doc)
+    for k, v in props.items():
+        if v is not None and hasattr(t, k):
+            setattr(t, k, v)
+    t.Label = label
+    if t.ViewObject:
+        t.ViewObject.Visibility = False
+    return t
+
+
+def _tool_controller(doc, job, tool, number, rpm, feed, plunge):
+    import Path.Tool.Controller as TC
+    tc = TC.Create("TC", tool=tool, toolNumber=number)
+    tc.Label = "TC: " + tool.Label
+    tc.SpindleSpeed = float(rpm)
+    tc.HorizFeed = f"{feed} mm/min"
+    tc.VertFeed = f"{plunge} mm/min"
+    job.Tools.addObject(tc)
+    return tc
+
+
+def _remove_tc(doc, job, tc):
+    tool = tc.Tool
+    job.Tools.removeObject(tc)
+    doc.removeObject(tc.Name)
+    if tool:
+        body = getattr(tool, "BitBody", None)
+        doc.removeObject(tool.Name)
+        if body:
+            body.removeObjectsFromDocument()
+            doc.removeObject(body.Name)
+
+
+def _clone(job, orig):
+    for o in job.Model.Group:
+        if o.Label in (orig.Label, "Model-" + orig.Label) or orig in (getattr(o, "Objects", None) or []):
+            return o
+    raise RuntimeError("Modellkopie nicht gefunden: " + orig.Label)
+
+
+def _setup_pocket(op, base, tc, stepover, stepdown, depth, extra_offset=0.0):
+    op.ToolController = tc
+    op.Base = base
+    op.StepOver = max(1, int(round(stepover)))
+    op.ExtraOffset = extra_offset
+    # ZigZagOffset = Raster + Randkontur; reines "Offset" laesst Stege stehen
+    op.ClearingPattern = "ZigZagOffset"
+    for prop in ("StartDepth", "FinalDepth", "StepDown"):
+        op.setExpression(prop, None)
+    op.StartDepth = 0
+    op.FinalDepth = -depth
+    op.StepDown = stepdown
+
+
+# =========================================================================
+# Pruefung der Fraeswege
+# =========================================================================
+def _path_lines(op, zmax):
+    lines = []
+    x = y = z = 0.0
+    for c in op.Path.Commands:
+        P = c.Parameters
+        nx, ny, nz = P.get("X", x), P.get("Y", y), P.get("Z", z)
+        if c.Name in ("G1", "G01", "G2", "G02", "G3", "G03"):
+            pts = [(x, y)]
+            if c.Name in ("G2", "G02", "G3", "G03") and ("I" in P or "J" in P):
+                cx, cy = x + P.get("I", 0), y + P.get("J", 0)
+                r = math.hypot(x - cx, y - cy)
+                a0, a1 = math.atan2(y - cy, x - cx), math.atan2(ny - cy, nx - cx)
+                if c.Name in ("G2", "G02"):
+                    if a1 >= a0:
+                        a1 -= 2 * math.pi
+                elif a1 <= a0:
+                    a1 += 2 * math.pi
+                n = max(2, int(abs(a1 - a0) * r / 0.1))
+                pts = [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cy + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n + 1)]
+            else:
+                pts.append((nx, ny))
+            if max(z, nz) <= zmax + 1e-6:
+                lines.append(pts)
+        x, y, z = nx, ny, nz
+    return lines
+
+
+def _sweep(lines, r):
+    geo = [LineString(l) for l in lines if len(set(l)) > 1]
+    pts = [Point(l[0]) for l in lines if len(set(l)) <= 1]
+    if not geo and not pts:
+        return Polygon()
+    return unary_union([MultiLineString(geo).buffer(r, quad_segs=8)] + [q.buffer(r) for q in pts])
+
+
+def _placed(g, plc):
+    """shapely-Geometrie mit der Platzierung des Job-Modells (Nullpunkt) verschieben/drehen."""
+    if plc is None:
+        return g
+    ax = plc.Rotation.Axis
+    ang = math.degrees(plc.Rotation.Angle) * (1 if ax.z >= 0 else -1)
+    if abs(ang) > 1e-9:
+        g = affinity.rotate(g, ang, origin=(0, 0))
+    return affinity.translate(g, plc.Base.x, plc.Base.y)
+
+
+def check_job(kind, pairs, reg, p, d, plc=None):
+    """Prueft Wandabstaende und Restgrate am Boden. Rueckgabe: Liste von Textzeilen."""
+    T, tip = d["T"], p["vbit_tip"]
+    reg = {k: (_placed(v, plc) if hasattr(v, "geom_type") else v) for k, v in reg.items()}
+    zoff = plc.Base.z if plc is not None else 0.0
+    if kind == "Grundholz":
+        depth, vd, gap = p["depth"], d["wD"], p["glue_gap"]
+        ref = reg["female"].boundary
+        floor = reg["female"].buffer(-depth * T, quad_segs=Q)
+    else:
+        depth, vd, gap = d["h"], d["wH"], p["surface_gap"]
+        ref = reg["islands"]
+        floor = reg["rect"].buffer(-2.0).difference(reg["islands"].buffer(depth * T, quad_segs=Q))
+    tol = 0.8 * gap if gap > 0 else 0.05
+    out, cover = [], []
+    for tc, op, is_v in pairs:
+        lines = _path_lines(op, zoff - depth)
+        all_pts = MultiPoint([pt for l in _path_lines(op, zoff - 1e-3) for pt in l])
+        dist = all_pts.distance(ref) if not all_pts.is_empty else float("nan")
+        soll = vd / 2 if is_v else d["clear_r"] + (d["stock_f"] if kind == "Grundholz" else d["stock_m"])
+        if math.isnan(dist):
+            continue
+        flag = "OK" if dist >= soll - 0.06 else translate("VInlay", "TOO CLOSE")
+        out.append(translate("VInlay", "  {op}: distance to contour {dist:.3f} mm (target {soll:.3f}) {flag}").format(op=op.Label, dist=dist, soll=soll, flag=flag))
+        cover.append(_sweep(lines, (tip / 2 + tol * T) if is_v else d["clear_r"]))
+    miss = floor.difference(unary_union(cover))
+    spots = [q for q in getattr(miss, "geoms", [miss]) if q.area > 0.05]
+    if spots:
+        out.append(translate("VInlay", "  WARNING: {n} spot(s) on the floor with ridges > {tol:.2f} mm ({a:.1f} mm²), e.g. at X{x:.1f} Y{y:.1f}").format(n=len(spots), tol=tol, a=sum(q.area for q in spots), x=spots[0].centroid.x, y=spots[0].centroid.y))
+    else:
+        out.append(translate("VInlay", "  Floor: no ridge higher than {tol:.2f} mm").format(tol=tol))
+    return out
+
+
+
+
+# =========================================================================
+# Jobs anlegen, aktualisieren, loeschen
+# =========================================================================
+def _tool_dia(tc):
+    q = tc.Tool.Diameter
+    return float(q.Value) if hasattr(q, "Value") else float(q)
+
+
+ROLE = "VInlayRole"
+VZ = 0.01  # V-Bit-Flaechen liegen 0.01 mm unter dem Boden (nur Hilfsgeometrie)
+
+
+def _tag(obj, role):
+    if ROLE not in obj.PropertiesList:
+        obj.addProperty("App::PropertyString", ROLE, "V-Inlay", QT_TRANSLATE_NOOP("App::Property", "Role in the V-Inlay (do not change)"))
+        obj.setEditorMode(ROLE, 1)
+    setattr(obj, ROLE, role)
+
+
+def _role(obj):
+    return getattr(obj, ROLE, "")
+
+
+def _model_shape(board, v_region, depth):
+    """Ein Modell pro Job: Brett mit Vertiefung + V-Bit-Flaechen (knapp unter dem Boden)."""
+    return Part.makeCompound([board] + _faces(v_region, -depth - VZ)), len(board.Faces)
+
+
+def _face_sets(shape, nb, depth):
+    floor = [f"Face{i + 1}" for i, f in enumerate(shape.Faces[:nb])
+             if abs(f.BoundBox.ZMin + depth) < 1e-6 and abs(f.BoundBox.ZMax + depth) < 1e-6]
+    vfaces = [f"Face{i + 1}" for i in range(nb, len(shape.Faces))]
+    return floor, vfaces
+
+
+def _tool_dia(tc):
+    q = tc.Tool.Diameter
+    return float(q.Value) if hasattr(q, "Value") else float(q)
+
+
+def _new_pocket(job, name, tc):
+    """PocketShape anlegen, ohne dass FreeCAD nach dem Werkzeug fragt."""
+    import Path.Op.PocketShape as OP
+    others = [t for t in job.Tools.Group if t is not tc]
+    for t in others:
+        job.Tools.removeObject(t)
+    try:
+        op = OP.Create(name, parentJob=job)
+    finally:
+        for t in others:
+            job.Tools.addObject(t)
+    op.ToolController = tc
+    op.ClearingPattern = "ZigZagOffset"
+    return op
+
+
+def _vbit_spec(p):
+    return (p["vbit_id"], p["vbit_angle"], p["vbit_tip"], p["vbit_shank"])
+
+
+def _clear_spec(p):
+    return (p["clear_id"], p["clear_d"])
+
+
+def _set_tool(doc, tc, tool, kind):
+    old = tc.Tool
+    tc.Tool = tool
+    if old is not None and old is not tool:
+        body = getattr(old, "BitBody", None)
+        doc.removeObject(old.Name)
+        if body:
+            body.removeObjectsFromDocument()
+            doc.removeObject(body.Name)
+
+
+def _make_vtool(doc, p, d, kind):
+    t = _make_toolbit(doc, p["vbit_id"], "v-bit.fcstd",
+                      dict(Diameter=p["vbit_shank"], CuttingEdgeAngle=p["vbit_angle"], TipDiameter=p["vbit_tip"],
+                           CuttingEdgeHeight=(p["vbit_shank"] - p["vbit_tip"]) / 2 / d["T"]),
+                      translate("VInlay", "V-bit {a:g}° x {t:g} mm").format(a=p['vbit_angle'], t=p['vbit_tip']), f" [{kind_label(kind)}]")
+    if not t.Label.endswith(f"[{kind_label(kind)}]"):
+        t.Label += f" [{kind_label(kind)}]"
+    return t
+
+
+def _make_ctool(doc, p, kind):
+    t = _make_toolbit(doc, p["clear_id"], "endmill.fcstd", dict(Diameter=p["clear_d"]),
+                      translate("VInlay", "End mill {d:g} mm").format(d=p['clear_d']), f" [{kind_label(kind)}]")
+    if not t.Label.endswith(f"[{kind_label(kind)}]"):
+        t.Label += f" [{kind_label(kind)}]"
+    return t
+
+
+def _ensure_tc(doc, job, role, kind, p, d, old, number):
+    """Werkzeugsteuerung holen/anlegen. Bestehende Einstellungen bleiben, ausser der Dialogwert hat sich geaendert."""
+    tcs = {_role(t): t for t in job.Tools.Group if _role(t)}
+    tc = tcs.get(role)
+    sfx = "v" if role == "vbit" else "c"
+    spec_now = _vbit_spec(p) if role == "vbit" else _clear_spec(p)
+    spec_old = (_vbit_spec(old) if role == "vbit" else _clear_spec(old)) if old else None
+    if tc is None:
+        tool = _make_vtool(doc, p, d, kind) if role == "vbit" else _make_ctool(doc, p, kind)
+        tc = _tool_controller(doc, job, tool, number, p["rpm_" + sfx], p["feed_" + sfx], p["plunge_" + sfx])
+        _tag(tc, role)
+        return tc
+    if spec_now != spec_old:
+        _set_tool(doc, tc, _make_vtool(doc, p, d, kind) if role == "vbit" else _make_ctool(doc, p, kind), kind)
+        tc.Label = "TC: " + tc.Tool.Label
+    if old is None or p["rpm_" + sfx] != old["rpm_" + sfx]:
+        tc.SpindleSpeed = float(p["rpm_" + sfx])
+    if old is None or p["feed_" + sfx] != old["feed_" + sfx]:
+        tc.HorizFeed = f"{p['feed_' + sfx]} mm/min"
+    if old is None or p["plunge_" + sfx] != old["plunge_" + sfx]:
+        tc.VertFeed = f"{p['plunge_' + sfx]} mm/min"
+    return tc
+
+
+def _set_depths(op, depth, stepdown, force):
+    for prop in ("StartDepth", "FinalDepth", "StepDown"):
+        op.setExpression(prop, None)
+    op.StartDepth = 0
+    op.FinalDepth = -depth
+    if force:
+        op.StepDown = stepdown
+
+
+def attach_gui(job):
+    """CAM-Darstellung wie bei Jobs aus dem Menue: Doppelklick oeffnet Job, Operation und Werkzeug wie gewohnt."""
+    if not Gui or job is None or not getattr(job, "ViewObject", None):
+        return
+    try:
+        import Path.Main.Gui.Job as JG
+        vo = job.ViewObject
+        if vo.Proxy is None:
+            vo.Proxy = JG.ViewProvider(vo)
+            try:
+                vo.addExtension("Gui::ViewProviderGroupExtensionPython")
+            except Exception:
+                pass
+            vo.Proxy.deleteOnReject = False
+    except Exception as e:
+        log(translate("VInlay", "Job display: {e}").format(e=e))
+    try:
+        import Path.Op.Gui.Base as OB
+        import Path.Op.Gui.PocketShape as PS
+        for op in job.Operations.Group:
+            if op.ViewObject and op.ViewObject.Proxy is None:
+                vis = op.ViewObject.Visibility
+                op.ViewObject.Proxy = OB.ViewProvider(op.ViewObject, PS.Command.res)
+                op.ViewObject.Visibility = vis
+    except Exception as e:
+        log(translate("VInlay", "Operation display: {e}").format(e=e))
+    try:
+        import Path.Tool.Gui.Controller as TCG
+        for tc in job.Tools.Group:
+            if tc.ViewObject and tc.ViewObject.Proxy is None:
+                tc.ViewObject.Proxy = TCG.ViewProvider(tc.ViewObject)
+    except Exception as e:
+        log(translate("VInlay", "Tool display: {e}").format(e=e))
+
+
+def _set_origin(job, board, p, old, new_job):
+    """Nullpunkt: Z0 = Brettoberflaeche (Modell liegt darunter), X0/Y0 = Brettmitte oder Ecke vorne links.
+    Nur bei neuem Job oder geaenderter Einstellung setzen, damit eigene Verschiebungen erhalten bleiben."""
+    origin = p.get("origin", "center")
+    if not (new_job or old is None or old.get("origin", "center") != origin):
+        return
+    clone, _src = _job_model(job)
+    bb = board.BoundBox
+    base = App.Vector(-bb.XMin, -bb.YMin, 0) if origin == "corner" else App.Vector(0, 0, 0)
+    plc = clone.Placement
+    plc.Base = base
+    clone.Placement = plc
+    # Rohteil (Stock) folgt dem Modell nicht von selbst: seine Lage ist die eigene Placement
+    st = getattr(job, "Stock", None)
+    if st is not None:
+        sp = st.Placement
+        sp.Base = App.Vector(bb.XMin + base.x, bb.YMin + base.y, bb.ZMin)
+        st.Placement = sp
+
+
+def _job_model(job):
+    clone = job.Model.Group[0]
+    src = (getattr(clone, "Objects", None) or [None])[0]
+    return clone, src
+
+
+def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w_eff, stock):
+    """Job anlegen oder aktualisieren. Rueckgabe: (job, [(tc, op, is_v)])."""
+    import Path.Main.Job as PJ
+    name = setup.Label
+    jobs = {getattr(j, ROLE, ""): j for j in setup.Jobs if j and j.Document}
+    job = jobs.get("job_" + kind)
+    shape, nb = _model_shape(board, v_region, depth)
+    new_job = job is None
+    if new_job:
+        src = doc.addObject("Part::Feature", "VInlay_Modell")
+        src.Label = translate("VInlay", "{name} {kind} model").format(name=name, kind=kind_label(kind))
+        src.Shape = shape
+        _tag(src, "model_" + kind)
+        geo_group.addObject(src)
+        if src.ViewObject:
+            src.ViewObject.Visibility = False
+        doc.recompute()
+        job = PJ.Create("VInlay_Job", [src])
+        _tag(job, "job_" + kind)
+        doc.recompute()
+        # Rohteil = zugeschnittenes Brett, ohne Zugabe
+        for ext in ("ExtXneg", "ExtXpos", "ExtYneg", "ExtYpos", "ExtZneg", "ExtZpos"):
+            if hasattr(job.Stock, ext):
+                setattr(job.Stock, ext, 0)
+        job.SplitOutput = True
+        job.OrderOutputBy = "Tool"
+        if p["post"]:
+            job.PostProcessor = p["post"]
+        default = list(job.Tools.Group)
+    else:
+        clone, src = _job_model(job)
+        src.Shape = shape
+        src.Label = translate("VInlay", "{name} {kind} model").format(name=name, kind=kind_label(kind))
+        if old and p["post"] != old.get("post") and p["post"]:
+            job.PostProcessor = p["post"]
+        default = []
+        doc.recompute()
+    job.Label = f"{name} {kind_label(kind)}"
+    clone, src = _job_model(job)
+    floor, vfaces = _face_sets(src.Shape, nb, depth)
+
+    tc_v = _ensure_tc(doc, job, "vbit", kind, p, d, None if new_job else old, 2)
+    tc_c = _ensure_tc(doc, job, "clear", kind, p, d, None if new_job else old, 1) if p["use_clear"] else \
+        {_role(t): t for t in job.Tools.Group}.get("clear")
+    ops = {_role(o): o for o in job.Operations.Group if _role(o)}
+    pairs = []
+    od = derive(old) if old else None
+
+    # Ausraeumen
+    op_c = ops.get("clear")
+    if p["use_clear"] and floor:
+        fresh = op_c is None
+        if fresh:
+            op_c = _new_pocket(job, "VInlay_Ausraeumen", tc_c)
+            _tag(op_c, "clear")
+        op_c.Active = True
+        op_c.ToolController = tc_c
+        op_c.Base = [(clone, floor)]
+        op_c.ExtraOffset = stock
+        if fresh or new_job or p["stepover_c"] != old["stepover_c"]:
+            op_c.StepOver = max(1, int(round(p["stepover_c"])))
+        _set_depths(op_c, depth, p["stepdown_c"], fresh or new_job or p["stepdown_c"] != old["stepdown_c"])
+        op_c.Label = translate("VInlay", "{kind} clearing").format(kind=kind_label(kind))
+        pairs.append((tc_c, op_c, False))
+    elif op_c is not None:
+        op_c.Active = False
+
+    # V-Bit
+    op_v = ops.get("vbit")
+    if vfaces:
+        fresh = op_v is None
+        if fresh:
+            op_v = _new_pocket(job, "VInlay_VBit", tc_v)
+            _tag(op_v, "vbit")
+        op_v.Active = True
+        op_v.ToolController = tc_v
+        op_v.Base = [(clone, vfaces)]
+        dv = _tool_dia(tc_v)
+        op_v.ExtraOffset = w_eff / 2 - dv / 2
+        # Bahnabstand: wird aus Spalten und V-Bit berechnet, in % des echten Werkzeugdurchmessers
+        so_new = d["stepover_v"] / 100.0 * w_eff / dv * 100.0
+        if fresh or new_job or od is None or abs(od["stepover_v"] - d["stepover_v"]) > 1e-9 \
+                or _vbit_spec(p) != _vbit_spec(old):
+            op_v.StepOver = max(1, int(round(so_new)))
+        _set_depths(op_v, depth, p["stepdown_v"], fresh or new_job or p["stepdown_v"] != old["stepdown_v"])
+        op_v.Label = translate("VInlay", "{kind} V-bit walls and rest").format(kind=kind_label(kind))
+        pairs.append((tc_v, op_v, True))
+    elif op_v is not None:
+        op_v.Active = False
+
+    for t in default:
+        _remove_tc(doc, job, t)
+    if new_job:
+        for o in job.Model.Group:
+            if o.ViewObject:
+                o.ViewObject.Visibility = (kind == "Tasche")
+    if job not in setup.Group:
+        setup.addObject(job)
+    _set_origin(job, board, p, old, new_job)
+    attach_gui(job)
+    return job, pairs
+
+
+def available_posts():
+    import Path
+    d = os.path.join(os.path.dirname(Path.__file__), "Post", "scripts")
+    return sorted(f[:-8] for f in os.listdir(d) if f.endswith("_post.py") and not f.startswith("refactored"))
+
+
+def delete_job(doc, job):
+    """CAM-Job mit Operationen, Werkzeugen, Modellkopien und Rohteil entfernen."""
+    if job is None or job.Document is None:
+        return
+    tools = [tc.Tool for tc in job.Tools.Group if getattr(tc, "Tool", None)]
+    bodies = [getattr(t, "BitBody", None) for t in tools]
+    try:
+        job.Proxy.onDelete(job, ())
+    except Exception as e:
+        log(translate("VInlay", "Job cleanup: {e}").format(e=e))
+    for o in [job] + tools:
+        try:
+            if o.Document:
+                doc.removeObject(o.Name)
+        except Exception:
+            pass
+    for b in bodies:
+        try:
+            if b and b.Document:
+                b.removeObjectsFromDocument()
+                doc.removeObject(b.Name)
+        except Exception:
+            pass
+
+
+def export_gcode(pairs, outdir, prefix, post):
+    mod = importlib.import_module(f"Path.Post.scripts.{post}_post")
+    files = []
+    for tc, op, _ in pairs:
+        tc.recompute()
+        fn = os.path.join(outdir, f"{prefix}{op.Label}.nc".replace(" ", "_"))
+        try:
+            mod.export([tc, op], fn, "--no-show-editor")
+        except Exception:
+            mod.export([tc, op], fn, "")
+        files.append(fn)
+    return files
+
+
+class VInlaySetup:
+    """Parametrisches Inlay-Objekt: enthaelt die beiden CAM-Jobs und speichert alle Einstellungen."""
+
+    def __init__(self, obj):
+        obj.Proxy = self
+        self.setup_properties(obj)
+
+    def setup_properties(self, obj):
+        def add(t, n, doc, ro=True):
+            if n not in obj.PropertiesList:
+                obj.addProperty(t, n, "V-Inlay", doc)
+                if ro:
+                    obj.setEditorMode(n, 1)
+        add("App::PropertyString", "Parameters", QT_TRANSLATE_NOOP("App::Property", "All settings (JSON)"))
+        obj.setEditorMode("Parameters", 2)
+        add("App::PropertyLinkList", "Jobs", QT_TRANSLATE_NOOP("App::Property", "CAM jobs (pocket, plug)"))
+        add("App::PropertyLink", "GeometryGroup", QT_TRANSLATE_NOOP("App::Property", "Source geometry of the jobs"))
+        add("App::PropertyLinkList", "SourceObjects", QT_TRANSLATE_NOOP("App::Property", "Source (if selection)"))
+        add("App::PropertyString", "Source", QT_TRANSLATE_NOOP("App::Property", "Source"))
+        add("App::PropertyString", "Size", QT_TRANSLATE_NOOP("App::Property", "Size of the logo"))
+        add("App::PropertyLength", "PocketDepth", QT_TRANSLATE_NOOP("App::Property", "Pocket depth"))
+        add("App::PropertyLength", "GlueGap", QT_TRANSLATE_NOOP("App::Property", "Glue gap"))
+        add("App::PropertyLength", "SurfaceGap", QT_TRANSLATE_NOOP("App::Property", "Surface gap"))
+        add("App::PropertyLength", "FitAdjust", QT_TRANSLATE_NOOP("App::Property", "Fit adjustment"))
+        add("App::PropertyLength", "InsertDepth", QT_TRANSLATE_NOOP("App::Property", "Insertion depth of the plug"))
+        add("App::PropertyLength", "PlugHeight", QT_TRANSLATE_NOOP("App::Property", "Plug height"))
+        add("App::PropertyLength", "PlugOffset", QT_TRANSLATE_NOOP("App::Property", "Plug smaller per side"))
+        add("App::PropertyString", "VBit", "V-Bit")
+        add("App::PropertyString", "ClearingTool", QT_TRANSLATE_NOOP("App::Property", "Clearing tool"))
+        add("App::PropertyStringList", "Report", QT_TRANSLATE_NOOP("App::Property", "Result of the check"))
+
+    def onDocumentRestored(self, obj):
+        self.setup_properties(obj)
+
+    def execute(self, obj):
+        pass
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        return None
+
+
+def get_params(obj):
+    try:
+        return dict(DEFAULTS, **json.loads(obj.Parameters or "{}"))
+    except Exception:
+        return dict(DEFAULTS)
+
+
+def find_setups(doc):
+    return [o for o in doc.Objects if hasattr(o, "Proxy") and isinstance(getattr(o, "Proxy", None), VInlaySetup)]
+
+
+def create_or_update(p, setup=None, doc=None):
+    """Erzeugt das Inlay-Objekt mit zwei CAM-Jobs oder aktualisiert sie (Benutzereinstellungen bleiben)."""
+    t0 = time.time()
+    p = dict(DEFAULTS, **{k: v for k, v in p.items() if k in DEFAULTS})
+    d = derive(p)
+    old = get_params(setup) if setup is not None and setup.Parameters else None
+    doc = doc or (setup.Document if setup else App.ActiveDocument) or App.newDocument("VInlay")
+    warn = []
+    src_objs = []
+    if p["source"] == "selection":
+        src_objs = list(setup.SourceObjects) if (setup and setup.SourceObjects) else (Gui.Selection.getSelection() if Gui else [])
+        src_objs = [o for o in src_objs if o.Document is doc and not _role(o) and not isinstance(getattr(o, "Proxy", None), VInlaySetup)]
+        S, w = read_selection(src_objs)
+        src_txt = translate("VInlay", "Selection: ") + ", ".join(o.Label for o in src_objs)
+    else:
+        if not p["svg_path"] or not os.path.isfile(p["svg_path"]):
+            raise RuntimeError(translate("VInlay", "SVG file not found: ") + str(p["svg_path"]))
+        S, w = read_svg(p["svg_path"])
+        src_txt = p["svg_path"]
+    warn += w
+    x0, y0, x1, y1 = S.bounds
+    sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
+    S = affinity.scale(affinity.translate(S, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0))
+    x0, y0, x1, y1 = S.bounds
+    log(f"Logo {x1 - x0:.1f} x {y1 - y0:.1f} mm")
+    if p["vbit_id"]:
+        lib = {i: pr for i, _, pr in library_tools("vbit")}
+        ceh = (lib.get(p["vbit_id"]) or {}).get("CuttingEdgeHeight")
+        if ceh and ceh < max(p["depth"], d["h"]) - 1e-6:
+            warn.append(translate("VInlay", "The cutting edge height of the V-bit ({ceh:.2f} mm) is smaller than the cutting depth ({dep:.2f} mm).").format(ceh=ceh, dep=max(p['depth'], d['h'])))
+    reg = build_regions(S, p, d)
+    lost = S.difference(reg["female"]).area
+    if lost > 1.0:
+        warn.append(translate("VInlay", "The corner radius removes {lost:.1f} mm² of fine detail.").format(lost=lost))
+
+    if setup is None:
+        setup = doc.addObject("App::DocumentObjectGroupPython", "VInlay")
+        VInlaySetup(setup)
+        if Gui and setup.ViewObject:
+            try:
+                import VInlayGui
+                VInlayGui.ViewProviderVInlay(setup.ViewObject)
+            except Exception as e:
+                log(f"ViewProvider: {e}")
+    setup.Label = p["name"] or "Inlay"
+    geo = setup.GeometryGroup
+    if geo is None or geo.Document is None:
+        geo = doc.addObject("App::DocumentObjectGroup", "VInlay_Geometrie")
+        setup.addObject(geo)
+        setup.GeometryGroup = geo
+    geo.Label = translate("VInlay", "{name} source geometry").format(name=setup.Label)
+
+    jobs, report, files = [], [], []
+    wanted = []
+    if p["make_female"]:
+        wanted.append(("Tasche", _board(reg["female"], reg["female"], p["female_board_margin"],
+                                        p["female_board_thickness"], p["depth"]),
+                       reg["female_v"], p["depth"], d["wD"], d["stock_f"]))
+    if p["make_male"]:
+        wanted.append(("Stempel", _board(reg["male"], reg["rect"], p["male_board_margin"],
+                                         p["male_board_thickness"], d["h"]),
+                       reg["male_v"], d["h"], d["wH"], d["stock_m"]))
+    # nicht mehr gewuenschte Jobs entfernen
+    kinds = {k for k, *_ in wanted}
+    for j in list(setup.Jobs):
+        if j and j.Document and getattr(j, ROLE, "")[4:] not in kinds:
+            clone, src = _job_model(j)
+            delete_job(doc, j)
+            if src is not None and src.Document:
+                doc.removeObject(src.Name)
+    for kind, board, vreg, depth, w_eff, stock in wanted:
+        log(f"{kind_label(kind)}: Job ...")
+        job, pairs = _build_job(doc, setup, geo, p, d, old, kind, board, vreg, depth, w_eff, stock)
+        jobs.append((kind, job, pairs))
+    setup.Jobs = [j for _, j, _ in jobs]
+    for kind, job, pairs in jobs:
+        for tc, op, _ in list(pairs):
+            log(translate("VInlay", "Computing {op} ...").format(op=op.Label))
+            op.recompute()
+            if not any(c.Name in ("G1", "G2", "G3") for c in op.Path.Commands):
+                op.Active = False
+                pairs.remove((tc, op, _))
+                report.append(translate("VInlay", "{op}: no toolpaths - the cutter fits nowhere, operation deactivated").format(op=op.Label))
+            else:
+                report.append(f"{op.Label}: {op.CycleTime}")
+        clone, _src = _job_model(job)
+        plc = clone.Placement
+        if p["check"]:
+            log(translate("VInlay", "Checking {job} ...").format(job=job.Label))
+            report += [f"{job.Label}:"] + check_job("Grundholz" if kind == "Tasche" else "Stempel",
+                                                     pairs, reg, p, d, plc)
+        if p["export"]:
+            outdir = p["outdir"] or (os.path.dirname(p["svg_path"]) if p["source"] == "svg" else
+                                     (os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")))
+            os.makedirs(outdir, exist_ok=True)
+            prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
+            files += export_gcode(pairs, outdir, prefix, p["post"])
+
+    setup.Parameters = json.dumps({k: p[k] for k in DEFAULTS})
+    setup.SourceObjects = src_objs
+    setup.Source = src_txt
+    setup.Size = f"{x1 - x0:.1f} x {y1 - y0:.1f} mm"
+    setup.PocketDepth = p["depth"]
+    setup.GlueGap = p["glue_gap"]
+    setup.SurfaceGap = p["surface_gap"]
+    setup.FitAdjust = p["fit_adjust"]
+    setup.InsertDepth = d["t"]
+    setup.PlugHeight = d["h"]
+    setup.PlugOffset = d["offset"]
+    setup.VBit = translate("VInlay", "{a:g}°, tip {t:g} mm").format(a=p['vbit_angle'], t=p['vbit_tip']) + (f" ({p['vbit_id']})" if p["vbit_id"] else "")
+    setup.ClearingTool = f"{p['clear_d']:g} mm" if p["use_clear"] else translate("VInlay", "none")
+    setup.Report = report + ([translate("VInlay", "Notes:")] + warn if warn else [])
+    doc.recompute()
+    if Gui:
+        Gui.SendMsgToActiveView("ViewFit")
+    res = dict(setup=setup, jobs=[j for _, j, _ in jobs], report=report, warnings=warn, files=files,
+               derived=d, seconds=time.time() - t0, size=(x1 - x0, y1 - y0))
+    log(translate("VInlay", "Done in {s:.0f} s").format(s=res['seconds']))
+    return res

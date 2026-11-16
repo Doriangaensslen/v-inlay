@@ -1,0 +1,67 @@
+# V-Inlay for FreeCAD
+
+V-carve inlays in the FreeCAD **CAM** workbench. From an SVG logo (or selected faces) V-Inlay creates
+two ordinary CAM jobs, one for the **pocket** in the base board and one for the **plug**, with
+correct tools, offsets and depths. You can view, simulate, adjust and post-process them like any
+other CAM job.
+
+![icon](icons/VInlay.svg)
+
+## Features
+
+- One parametric inlay object that holds both CAM jobs and keeps all settings; edit and update it
+  any time. Your own changes to the jobs (origin, feeds, post processor) are kept.
+- V-bit for walls and narrow areas, optional end mill for fast clearing of large areas.
+- Tools from the FreeCAD tool library or custom values.
+- Live sketches in the dialog:
+  - cross-section with glue gap, surface gap, fit adjustment and V-bit angle, with the inputs placed at the dimensions
+  - top view of the logo with the corner radius
+  - stock with cut sizes, saw zone, clamping margin and origin
+  - which areas the end mill and the V-bit cut, with toolpaths
+- Estimated machining time with and without the end mill.
+- Origin at the board center or the front left corner; Z0 is the top surface of the board.
+- Optional check of the computed toolpaths (distance to the contour, ridges on the floor).
+- English and German user interface (follows the FreeCAD language setting).
+
+## Requirements
+
+- FreeCAD 1.1 or newer with the CAM workbench
+- Python package `shapely` (included in the FreeCAD 1.1 bundles)
+
+## Installation
+
+**Addon Manager:** Tools → Addon manager → search for *V-Inlay*.
+
+**Manually:** copy or clone this repository into your FreeCAD `Mod` folder
+(Tools → Addon manager shows the path; on macOS `~/Library/Application Support/FreeCAD/v1-1/Mod`)
+and restart FreeCAD.
+
+## Usage
+
+1. Switch to the CAM workbench and click **V-Inlay ...** (menu CAM, next to Post Process).
+2. Choose the SVG (filled shapes; convert text to paths first) and the size.
+3. Set the gaps in the cross-section, the tools and the stock, then click **Create**.
+4. Two jobs appear under the inlay object. Check them in the simulator, then create the G-code with
+   **Post Process** as usual.
+
+Workflow: mill the pocket in the base board and the plug in the plug board, saw off the clamping
+margin in the saw zone, glue the plug face down into the pocket, then cut or plane away the plug
+board down to the surface.
+
+## Translations
+
+The source language is English. Translations live in `translations/`. After changing texts in the
+code run `tools/update_translations.sh`, translate `translations/VInlay_<lang>.ts` (e.g. with Qt
+Linguist) and run the script again to create the `.qm` file.
+
+## License
+
+LGPL-2.1-or-later, see [LICENSE](LICENSE).
+
+---
+
+## Deutsch
+
+V-Carve-Intarsien im CAM-Arbeitsbereich von FreeCAD: Aus einem SVG-Logo entstehen zwei normale
+CAM-Jobs, einer für die Tasche im Grundholz und einer für den Stempel, mit V-Bit und optionalem
+Schaftfräser zum Ausräumen. Die Oberfläche ist auf Deutsch, wenn FreeCAD auf Deutsch eingestellt ist.
