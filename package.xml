@@ -2,7 +2,7 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>V-Inlay</name>
   <description>V-carve inlays in the CAM workbench: creates one CAM job for the pocket (base board) and one for the plug, with a V-bit and an optional end mill for clearing. Parametric, with live sketches for gaps, fit, corner radius, stock and origin.</description>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
   <date>2026-11-16</date>
   <maintainer email="Doriangaensslen@gmail.com">Dorian Gaensslen</maintainer>
   <license file="LICENSE">LGPL-2.1-or-later</license>
@@ -19,11 +19,13 @@
   <depend type="internal">cam</depend>
   <depend type="python">shapely</depend>
   <content>
-    <other>
+    <!-- Declared as workbench so that FreeCAD runs InitGui.py; V-Inlay adds its command to the CAM workbench -->
+    <workbench>
       <name>V-Inlay</name>
       <description>Adds the command "V-Inlay ..." to the CAM workbench (menu and toolbar, next to Post Process).</description>
+      <classname>VInlay</classname>
       <subdirectory>./</subdirectory>
       <icon>icons/VInlay.svg</icon>
-    </other>
+    </workbench>
   </content>
 </package>
