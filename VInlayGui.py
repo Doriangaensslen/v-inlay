@@ -11,7 +11,7 @@ from shapely import affinity
 import FreeCADGui as Gui
 
 from VInlayCore import (QT_TRANSLATE_NOOP, kind_label, translate, DEFAULTS, estimate_times, chipload, chipload_range,
-                        detail_changes, PREF_PATH, available_posts, create_or_update, derive, get_params,
+                        detail_changes, detail_hints, PREF_PATH, available_posts, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text)
 
 ICON = os.path.join(os.path.dirname(__file__), "icons", "VInlay.svg")
@@ -1375,13 +1375,41 @@ def make_dialog(params=None, update=False):
             try:
                 p = self.values()
                 d = derive(p)
-                key = (id(g), round(p["width"], 3), round(d["corner_r"], 4))
+                key = (id(g), round(p["width"], 3), round(d["corner_r"], 4), round(p["vbit_tip"], 4),
+                       round(p["depth"], 4), round(d["h"], 4))
                 if getattr(self, "_detail_key", None) != key:
                     self._detail_key = key
                     self._detail = detail_changes(g, p, d)
-                cut, fill = self._detail
+                    self._hint = None
+                    if self._detail[0] or self._detail[1]:
+                        self._start_hint(key, g, p, d)
             except Exception:
                 return
+            self._show_details()
+
+        def _start_hint(self, key, g, p, d):
+            """Noetige Groesse / V-Bit im Hintergrund suchen (dauert ein paar Sekunden)."""
+            import threading
+            box_ = {}
+
+            def work():
+                try:
+                    box_["res"] = detail_hints(g, p, d)
+                except Exception:
+                    box_["res"] = (None, None, None)
+            th = threading.Thread(target=work, daemon=True)
+            th.start()
+
+            def poll():
+                if th.is_alive():
+                    QtCore.QTimer.singleShot(200, poll)
+                elif getattr(self, "_detail_key", None) == key:
+                    self._hint = box_.get("res", (None, None, None))
+                    self._show_details()
+            QtCore.QTimer.singleShot(200, poll)
+
+        def _show_details(self):
+            cut, fill = self._detail
             self.top.set_changes(cut, fill)
             if not cut and not fill:
                 self.lb_detail.setStyleSheet("color: #2e7d32;")
@@ -1394,9 +1422,33 @@ def make_dialog(params=None, update=False):
             if fill:
                 parts.append(translate("VInlay", "{n} gap(s) are narrower than the V-bit and are filled (blue, {a:.1f} mm²).").format(
                     n=len(fill), a=sum(q.area for q in fill)))
-            parts.append(translate("VInlay", "Remedy: make the logo larger or use a V-bit with a smaller angle or tip."))
+            text = "\u26a0 " + " ".join(parts)
+            if self._hint is None:
+                text += "\n" + translate("VInlay", "Searching for the size without loss of detail ...")
+            else:
+                width, angle, r_ok = self._hint
+                p = self.values()
+                d = derive(p)
+                tips = []
+                if p["corner_r"] > d["corner_r_min"] + 1e-9 and r_ok and r_ok >= d["corner_r_min"]:
+                    tips.append(translate("VInlay", "set the corner radius back to \"as V-bit\""))
+                    angle = None
+                if width:
+                    orig = self._orig()
+                    if orig:
+                        tips.append(translate("VInlay", "make the logo at least {w:.0f} mm wide ({pct:.0f} %)").format(
+                            w=math.ceil(width), pct=math.ceil(width / orig[0] * 100)))
+                    else:
+                        tips.append(translate("VInlay", "make the logo at least {w:.0f} mm wide").format(w=math.ceil(width)))
+                if angle and angle >= 10:
+                    tips.append(translate("VInlay", "use a V-bit of at most {a:.0f}° (same tip)").format(a=math.floor(angle)))
+                if tips:
+                    text += "\n" + translate("VInlay", "Tip: to keep all details, {tips}.").format(
+                        tips=translate("VInlay", " or ").join(tips))
+                else:
+                    text += "\n" + translate("VInlay", "Even at eight times the size details would be lost.")
             self.lb_detail.setStyleSheet("color: #c62828;")
-            self.lb_detail.setText("\u26a0 " + " ".join(parts))
+            self.lb_detail.setText(text)
 
         def _run_estimate(self):
             self._run_details()

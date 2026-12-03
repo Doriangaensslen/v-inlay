@@ -37,6 +37,7 @@ except ImportError:  # Konsole ohne GUI
 from shapely import affinity
 from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
 from shapely.ops import unary_union
+from shapely.strtree import STRtree
 
 try:
     translate = App.Qt.translate
@@ -529,24 +530,83 @@ def build_regions(S, p, d):
 
 
 
-def detail_changes(S_raw, p, d=None):
-    """Was der Eckenradius (V-Bit) an der Grafik veraendert, in mm, zentriert wie die Vorschau.
-    Liefert (weggeschnitten, gefuellt): Listen von Polygonen. Normale Eckenrundungen zaehlen nicht."""
+def detail_changes(S_raw, p, d=None, r=None):
+    """Was der Eckenradius (V-Bit) an der Grafik zerstoert, in mm, zentriert wie die Vorschau.
+    Liefert (weggeschnitten, gefuellt) als Listen von Polygonen. Gezaehlt werden nur echte Verluste:
+    Teile, die verschwinden oder zerfallen, zugelaufene Loecher, verbundene Formen und grosse Flaechen.
+    Abgerundete Ecken (auch spitze) gehoeren zum V-Carve und zaehlen nicht."""
     d = d or derive(p)
-    r = d["corner_r"]
+    r = d["corner_r"] if r is None else r
     x0, y0, x1, y1 = S_raw.bounds
     sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
     S = affinity.scale(affinity.translate(S_raw, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0))
     P = _open(_close(_open(S, r), r), r)
+    big = 5 * r * r
+    sp = [q for q in getattr(S, "geoms", [S]) if q.geom_type == "Polygon" and q.area > 0.01]
+    pp = [q for q in getattr(P, "geoms", [P]) if q.geom_type == "Polygon" and q.area > 0.01]
+    tp, ts = STRtree(pp), STRtree(sp)
 
-    def significant(g):
-        # Nur Teile, die breiter sind als ein Eckenzwickel: kleine Rundungen an jeder Ecke sind gewollt
-        out = []
-        for q in getattr(g, "geoms", [g]):
-            if q.geom_type == "Polygon" and q.area > 0.02 and not q.buffer(-0.25 * r).is_empty:
-                out.append(q)
-        return out
-    return significant(S.difference(P)), significant(P.difference(S))
+    def n_parts(q):
+        return sum(1 for i in tp.query(q) if pp[i].intersects(q) and pp[i].intersection(q).area > 0.01)
+    broken = {i for i, q in enumerate(sp) if n_parts(q) != 1}       # verschwunden oder zerfallen
+    filled_holes = [h for h in (Polygon(ring) for q in sp for ring in q.interiors)
+                    if h.area > 0.01 and h.difference(P).area < 0.01]
+
+    def parts(g):
+        return [q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 0.02]
+    cut, fill = [], []
+    for c in parts(S.difference(P)):
+        if c.area > big or any(i in broken for i in ts.query(c) if sp[i].intersects(c)):
+            cut.append(c)
+    for f in parts(P.difference(S)):
+        fb = f.buffer(0.01)
+        touching = [i for i in ts.query(fb) if sp[i].intersects(fb)]
+        if f.area > big or len(touching) >= 2 or any(f.intersects(h) for h in filled_holes):
+            fill.append(f)
+    return cut, fill
+
+
+def detail_hints(S_raw, p, d=None):
+    """Wie es ohne Detailverlust ginge: (noetige Logobreite in mm oder None, groesster V-Bit-Winkel oder None,
+    groesster zulaessiger Eckenradius oder None).
+    Beides per Bisektion; dauert ein paar Sekunden, deshalb im Hintergrund aufrufen."""
+    d = d or derive(p)
+    x0, y0, x1, y1 = S_raw.bounds
+    w0 = p["width"] if p["width"] > 0 else (x1 - x0)
+
+    def clean(width=w0, r=None):
+        return not any(detail_changes(S_raw, dict(p, width=width), d, r))
+    width = None
+    lo, hi = 1.0, 1.0
+    while hi < 8:
+        hi *= 1.5
+        if clean(w0 * hi):
+            break
+        lo = hi
+    else:
+        hi = None
+    if hi is not None:
+        for _ in range(6):
+            mid = (lo + hi) / 2
+            if clean(w0 * mid):
+                hi = mid
+            else:
+                lo = mid
+        width = w0 * hi
+    angle = r_ok = None
+    r_lo, r_hi = 0.02, d["corner_r"]
+    if clean(r=r_lo):
+        for _ in range(7):
+            mid = (r_lo + r_hi) / 2
+            if clean(r=mid):
+                r_lo = mid
+            else:
+                r_hi = mid
+        r_ok = r_lo
+        T = (2 * r_lo - p["vbit_tip"]) / (2 * max(p["depth"], d["h"]))
+        if T > 0:
+            angle = 2 * math.degrees(math.atan(T))
+    return width, angle, r_ok
 
 
 # Abgleich mit den von FreeCAD berechneten Zykluszeiten (Anfahren, Rueckzuege, Rampen)

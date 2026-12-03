@@ -14,7 +14,8 @@ other CAM job.
 - V-bit for walls and narrow areas, optional end mill for fast clearing of large areas
   (the same for both boards or a separate one for the plug).
 - Chip load is shown for every tool and can be entered to set the feed rate.
-- Warning when parts of the graphic are too fine for the V-bit, marked in the preview.
+- Warning when parts of the graphic are too fine for the V-bit, marked in the preview,
+  with a tip how large the logo must be (or how pointed the V-bit) to keep all details.
 - Tools from the FreeCAD tool library or custom values.
 - Live sketches in the dialog:
   - cross-section with glue gap, surface gap, fit adjustment and V-bit angle, with the inputs placed at the dimensions
