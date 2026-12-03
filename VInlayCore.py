@@ -481,8 +481,10 @@ def derive(p):
     r = max(p["corner_r"], r_min)
     stock_f = ((t * T + 0.05) + (tip + D * T - 0.05)) / 2
     stock_m = ((t * T + 0.05) + (tip + h * T - 0.05)) / 2
-    so_f = (tip + 2 * T * 0.8 * g) / wD if g > 0 else tip / wD
-    so_m = (tip + 2 * T * 0.8 * s) / wH if s > 0 else tip / wH
+    # Bahnabstand automatisch: Restgrat hoechstens 70 % des Spalts. Die Pruefung erlaubt 80 %,
+    # so bleibt Reserve und spitze V-Bits (kleiner Winkel) erzeugen keine Grenzfaelle.
+    so_f = (tip + 2 * T * 0.7 * g) / wD if g > 0 else tip / wD
+    so_m = (tip + 2 * T * 0.7 * s) / wH if s > 0 else tip / wH
     so_auto = max(10, min(50, int(math.floor(100 * min(so_f, so_m)))))
     so_v = p["stepover_v"] if p["stepover_v"] > 0 else so_auto
     return dict(T=T, t=t, offset=off, h=h, wD=wD, wH=wH, corner_r=r, corner_r_min=r_min,
@@ -945,9 +947,12 @@ def _set_tool(doc, tc, tool, kind):
 
 
 def _make_vtool(doc, p, d, kind):
+    # Kegelhoehe; die Form von FreeCAD setzt die Schneide darueber noch einmal so hoch an. Die Gesamtlaenge
+    # muss beides fassen, sonst schneidet sich das Profil selbst (Revolution ungueltig, z.B. bei 15°).
+    ceh = (p["vbit_shank"] - p["vbit_tip"]) / 2 / d["T"]
     t = _make_toolbit(doc, p["vbit_id"], "v-bit.fcstd",
                       dict(Diameter=p["vbit_shank"], CuttingEdgeAngle=p["vbit_angle"], TipDiameter=p["vbit_tip"],
-                           CuttingEdgeHeight=(p["vbit_shank"] - p["vbit_tip"]) / 2 / d["T"]),
+                           CuttingEdgeHeight=ceh, ShankDiameter=p["vbit_shank"], Length=max(20.0, 2 * ceh + 10.0)),
                       translate("VInlay", "V-bit {a:g}° x {t:g} mm").format(a=p['vbit_angle'], t=p['vbit_tip']), f" [{kind_label(kind)}]")
     if not t.Label.endswith(f"[{kind_label(kind)}]"):
         t.Label += f" [{kind_label(kind)}]"
@@ -1138,9 +1143,11 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         op_v.ExtraOffset = w_eff / 2 - dv / 2
         # Bahnabstand: wird aus Spalten und V-Bit berechnet, in % des echten Werkzeugdurchmessers
         so_new = d["stepover_v"] / 100.0 * w_eff / dv * 100.0
+        # FreeCAD nimmt ganze Prozent: abrunden, damit der Restgrat nie groesser wird als berechnet
+        so_int = max(1, int(math.floor(so_new + 1e-6)))
         if fresh or new_job or od is None or abs(od["stepover_v"] - d["stepover_v"]) > 1e-9 \
-                or _vbit_spec(p) != _vbit_spec(old):
-            op_v.StepOver = max(1, int(round(so_new)))
+                or _vbit_spec(p) != _vbit_spec(old) or op_v.StepOver > so_int:
+            op_v.StepOver = so_int
         _set_depths(op_v, depth, p["stepdown_v"], fresh or new_job or p["stepdown_v"] != old["stepdown_v"])
         op_v.Label = translate("VInlay", "{kind} V-bit walls and rest").format(kind=kind_label(kind))
         pairs.append((tc_v, op_v, True))
@@ -1386,6 +1393,8 @@ def create_or_update(p, setup=None, doc=None):
         setup.ClearingTool = translate("VInlay", "Pocket {a:g} mm, plug {b:g} mm").format(a=p["clear_d"], b=p["clear_d_m"])
     setup.Report = report + ([translate("VInlay", "Notes:")] + warn if warn else [])
     doc.recompute()
+    if any("Touched" in o.State for o in doc.Objects):
+        doc.recompute()      # Werkzeugformen, die erst nach den Operationen neu erzeugt wurden
     if Gui:
         Gui.SendMsgToActiveView("ViewFit")
     res = dict(setup=setup, jobs=[j for _, j, _ in jobs], report=report, warnings=warn, files=files,
