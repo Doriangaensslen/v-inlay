@@ -81,6 +81,11 @@ DEFAULTS = dict(
     clear_id="",               # "" = eigener Schaftfraeser
     clear_d=4.0,
     rpm_c=18000, feed_c=1500.0, plunge_c=250.0, stepdown_c=2.0, stepover_c=60.0,
+    clear_same=True,           # gleicher Ausraeumfraeser fuer Tasche und Stempel
+    clear_id_m="",             # eigener Ausraeumfraeser fuer den Stempel (wenn clear_same=False)
+    clear_d_m=6.0,
+    rpm_cm=18000, feed_cm=2000.0, plunge_cm=300.0, stepdown_cm=2.0, stepover_cm=60.0,
+    flutes_v=1, flutes_c=2, flutes_cm=2,   # Schneidenzahl eigener Werkzeuge (fuer den Zahnvorschub)
     name="Inlay",
     export=False,              # G-Code gleich schreiben
     outdir="",
@@ -90,6 +95,40 @@ DEFAULTS = dict(
     make_male=True,
     check=True,
 )
+
+
+# Schluessel des Stempel-Ausraeumfraesers -> Schluessel, unter denen ihn der Stempel-Job verwendet
+PLUG_CLEAR_KEYS = dict(clear_id="clear_id_m", clear_d="clear_d_m", rpm_c="rpm_cm", feed_c="feed_cm",
+                       plunge_c="plunge_cm", stepdown_c="stepdown_cm", stepover_c="stepover_cm",
+                       flutes_c="flutes_cm")
+
+
+def side_params(p, kind):
+    """Parameter aus Sicht eines Jobs: der Stempel nimmt seinen eigenen Ausraeumfraeser, wenn gewaehlt."""
+    if p is None or kind not in ("Stempel", "male") or p.get("clear_same", True):
+        return p
+    q = dict(p)
+    for a, b in PLUG_CLEAR_KEYS.items():
+        q[a] = p.get(b, p.get(a))
+    return q
+
+
+def chipload(feed, rpm, flutes):
+    """Zahnvorschub in mm pro Schneide: Vorschub / (Drehzahl x Schneiden)."""
+    return feed / (rpm * flutes) if rpm > 0 and flutes > 0 else 0.0
+
+
+def chipload_range(diameter):
+    """Ueblicher Zahnvorschub in Holz (Hartholz unten .. Weichholz oben) fuer einen Schaftfraeser."""
+    pts = [(3.175, 0.076, 0.152), (6.35, 0.229, 0.330), (9.525, 0.381, 0.508), (12.7, 0.483, 0.584)]
+    if diameter <= pts[0][0]:
+        f = diameter / pts[0][0]
+        return pts[0][1] * f, pts[0][2] * f
+    for (d0, a0, b0), (d1, a1, b1) in zip(pts, pts[1:]):
+        if diameter <= d1:
+            f = (diameter - d0) / (d1 - d0)
+            return a0 + f * (a1 - a0), b0 + f * (b1 - b0)
+    return pts[-1][1], pts[-1][2]
 
 
 def log(msg):
@@ -449,6 +488,7 @@ def derive(p):
                 corner_r_clamped=0 < p["corner_r"] < r_min, stock_f=stock_f, stock_m=stock_m,
                 stepover_v=so_v, stepover_v_auto=so_auto,
                 clear_r=p["clear_d"] / 2 if p["use_clear"] else 0.0,
+                clear_r_m=side_params(p, "Stempel")["clear_d"] / 2 if p["use_clear"] else 0.0,
                 ridge_f=(so_v / 100 * wD - tip) / (2 * T), ridge_m=(so_v / 100 * wH - tip) / (2 * T))
 
 
@@ -483,10 +523,30 @@ def build_regions(S, p, d):
     rect = box(x0 - m, y0 - m, x1 + m, y1 + m)
     C = rect.difference(I)
     f_em, f_v = _split(S, d["stock_f"], d["wD"], d["clear_r"])
-    m_em, m_v = _split(C, d["stock_m"], d["wH"], d["clear_r"])
+    m_em, m_v = _split(C, d["stock_m"], d["wH"], d.get("clear_r_m", d["clear_r"]))
     return dict(female=S, female_em=f_em, female_v=f_v, islands=I, rect=rect,
                 male=C, male_em=m_em, male_v=m_v)
 
+
+
+def detail_changes(S_raw, p, d=None):
+    """Was der Eckenradius (V-Bit) an der Grafik veraendert, in mm, zentriert wie die Vorschau.
+    Liefert (weggeschnitten, gefuellt): Listen von Polygonen. Normale Eckenrundungen zaehlen nicht."""
+    d = d or derive(p)
+    r = d["corner_r"]
+    x0, y0, x1, y1 = S_raw.bounds
+    sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
+    S = affinity.scale(affinity.translate(S_raw, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0))
+    P = _open(_close(_open(S, r), r), r)
+
+    def significant(g):
+        # Nur Teile, die breiter sind als ein Eckenzwickel: kleine Rundungen an jeder Ecke sind gewollt
+        out = []
+        for q in getattr(g, "geoms", [g]):
+            if q.geom_type == "Polygon" and q.area > 0.02 and not q.buffer(-0.25 * r).is_empty:
+                out.append(q)
+        return out
+    return significant(S.difference(P)), significant(P.difference(S))
 
 
 # Abgleich mit den von FreeCAD berechneten Zykluszeiten (Anfahren, Rueckzuege, Rampen)
@@ -510,7 +570,8 @@ def estimate_times(S_raw, p):
             em, v = r[side + "_em"], r[side + "_v"]
             tc = 0.0
             if uc and em is not None and not em.is_empty:
-                reached = _open(em, d["clear_r"])
+                q = side_params(dict(p, use_clear=uc), side)
+                reached = _open(em, q["clear_d"] / 2)
                 step = max(0.05, q["clear_d"] * q["stepover_c"] / 100.0)
                 layers = max(1, math.ceil(depth / max(0.05, q["stepdown_c"]) - 1e-9))
                 tc = (reached.area / step + reached.length) * layers / max(1.0, q["feed_c"]) * EST_FACTOR_CLEAR
@@ -575,7 +636,8 @@ def library_tools(kind):
                 except Exception:
                     return None
             out.append((tb.get_id(), tb.label, dict(Diameter=val("Diameter"), CuttingEdgeAngle=val("CuttingEdgeAngle"),
-                                                    TipDiameter=val("TipDiameter"), CuttingEdgeHeight=val("CuttingEdgeHeight"))))
+                                                    TipDiameter=val("TipDiameter"), CuttingEdgeHeight=val("CuttingEdgeHeight"),
+                                                    Flutes=val("Flutes"), Chipload=val("Chipload"))))
     except Exception as e:
         log(translate("VInlay", "Tool library not readable: {e}").format(e=e))
     return sorted(out, key=lambda t: t[1].lower())
@@ -718,12 +780,13 @@ def check_job(kind, pairs, reg, p, d, plc=None):
         lines = _path_lines(op, zoff - depth)
         all_pts = MultiPoint([pt for l in _path_lines(op, zoff - 1e-3) for pt in l])
         dist = all_pts.distance(ref) if not all_pts.is_empty else float("nan")
-        soll = vd / 2 if is_v else d["clear_r"] + (d["stock_f"] if kind == "Grundholz" else d["stock_m"])
+        r_c = d["clear_r"] if kind == "Grundholz" else d.get("clear_r_m", d["clear_r"])
+        soll = vd / 2 if is_v else r_c + (d["stock_f"] if kind == "Grundholz" else d["stock_m"])
         if math.isnan(dist):
             continue
         flag = "OK" if dist >= soll - 0.06 else translate("VInlay", "TOO CLOSE")
         out.append(translate("VInlay", "  {op}: distance to contour {dist:.3f} mm (target {soll:.3f}) {flag}").format(op=op.Label, dist=dist, soll=soll, flag=flag))
-        cover.append(_sweep(lines, (tip / 2 + tol * T) if is_v else d["clear_r"]))
+        cover.append(_sweep(lines, (tip / 2 + tol * T) if is_v else r_c))
     miss = floor.difference(unary_union(cover))
     spots = [q for q in getattr(miss, "geoms", [miss]) if q.area > 0.05]
     if spots:
@@ -923,6 +986,7 @@ def _job_model(job):
 
 
 def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w_eff, stock):
+    p, old = side_params(p, kind), side_params(old, kind)
     """Job anlegen oder aktualisieren. Rueckgabe: (job, [(tc, op, is_v)])."""
     import Path.Main.Job as PJ
     name = setup.Label
@@ -1162,9 +1226,11 @@ def create_or_update(p, setup=None, doc=None):
         if ceh and ceh < max(p["depth"], d["h"]) - 1e-6:
             warn.append(translate("VInlay", "The cutting edge height of the V-bit ({ceh:.2f} mm) is smaller than the cutting depth ({dep:.2f} mm).").format(ceh=ceh, dep=max(p['depth'], d['h'])))
     reg = build_regions(S, p, d)
-    lost = S.difference(reg["female"]).area
-    if lost > 1.0:
-        warn.append(translate("VInlay", "The corner radius removes {lost:.1f} mm² of fine detail.").format(lost=lost))
+    cut, fill = detail_changes(S, p, d)
+    if cut:
+        warn.append(translate("VInlay", "{n} spot(s) of the graphic are too fine for the V-bit and are cut away ({a:.1f} mm²).").format(n=len(cut), a=sum(q.area for q in cut)))
+    if fill:
+        warn.append(translate("VInlay", "{n} gap(s) in the graphic are narrower than the V-bit and are filled ({a:.1f} mm²).").format(n=len(fill), a=sum(q.area for q in fill)))
 
     if setup is None:
         setup = doc.addObject("App::DocumentObjectGroupPython", "VInlay")
@@ -1241,7 +1307,12 @@ def create_or_update(p, setup=None, doc=None):
     setup.PlugHeight = d["h"]
     setup.PlugOffset = d["offset"]
     setup.VBit = translate("VInlay", "{a:g}°, tip {t:g} mm").format(a=p['vbit_angle'], t=p['vbit_tip']) + (f" ({p['vbit_id']})" if p["vbit_id"] else "")
-    setup.ClearingTool = f"{p['clear_d']:g} mm" if p["use_clear"] else translate("VInlay", "none")
+    if not p["use_clear"]:
+        setup.ClearingTool = translate("VInlay", "none")
+    elif p["clear_same"]:
+        setup.ClearingTool = f"{p['clear_d']:g} mm"
+    else:
+        setup.ClearingTool = translate("VInlay", "Pocket {a:g} mm, plug {b:g} mm").format(a=p["clear_d"], b=p["clear_d_m"])
     setup.Report = report + ([translate("VInlay", "Notes:")] + warn if warn else [])
     doc.recompute()
     if Gui:

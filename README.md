@@ -11,7 +11,10 @@ other CAM job.
 
 - One parametric inlay object that holds both CAM jobs and keeps all settings; edit and update it
   any time. Your own changes to the jobs (origin, feeds, post processor) are kept.
-- V-bit for walls and narrow areas, optional end mill for fast clearing of large areas.
+- V-bit for walls and narrow areas, optional end mill for fast clearing of large areas
+  (the same for both boards or a separate one for the plug).
+- Chip load is shown for every tool and can be entered to set the feed rate.
+- Warning when parts of the graphic are too fine for the V-bit, marked in the preview.
 - Tools from the FreeCAD tool library or custom values.
 - Live sketches in the dialog:
   - cross-section with glue gap, surface gap, fit adjustment and V-bit angle, with the inputs placed at the dimensions

@@ -10,7 +10,8 @@ import FreeCAD as App
 from shapely import affinity
 import FreeCADGui as Gui
 
-from VInlayCore import (QT_TRANSLATE_NOOP, kind_label, translate, DEFAULTS, estimate_times, PREF_PATH, available_posts, create_or_update, derive, get_params,
+from VInlayCore import (QT_TRANSLATE_NOOP, kind_label, translate, DEFAULTS, estimate_times, chipload, chipload_range,
+                        detail_changes, PREF_PATH, available_posts, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text)
 
 ICON = os.path.join(os.path.dirname(__file__), "icons", "VInlay.svg")
@@ -302,6 +303,11 @@ def _top_sketch_class():
             self.focus = None
             self.inputs = {}
             self.L = None
+            self.changes = ([], [])   # (weggeschnitten, gefuellt) in mm, zentriert, ungespiegelt
+
+        def set_changes(self, cut, fill):
+            self.changes = (cut, fill)
+            self.update()
 
         def add_input(self, tag, widget):
             widget.setParent(self)
@@ -391,6 +397,22 @@ def _top_sketch_class():
             qp.setPen(self._pen(PLUG_LINE, 0.8))
             qp.setBrush(PLUG)
             qp.drawPath(path)
+            # Zu feine Stellen: rot = wird weggeschnitten, blau = Luecke wird gefuellt (gespiegelt wie der Stempel)
+            for geoms, col in ((self.changes[0], QtGui.QColor(220, 30, 30)), (self.changes[1], QtGui.QColor(30, 90, 220))):
+                for q in geoms:
+                    pp = QtGui.QPainterPath()
+                    c = list(q.exterior.coords)
+                    pp.moveTo(cx - c[0][0] * k, cy - c[0][1] * k)
+                    for x, y in c[1:]:
+                        pp.lineTo(cx - x * k, cy - y * k)
+                    pp.closeSubpath()
+                    qp.setPen(QtCore.Qt.NoPen)
+                    qp.setBrush(col)
+                    qp.drawPath(pp)
+                    ctr = q.centroid
+                    qp.setPen(self._pen(col, 1.4))
+                    qp.setBrush(QtCore.Qt.NoBrush)
+                    qp.drawEllipse(QtCore.QPointF(cx - ctr.x * k, cy - ctr.y * k), 7, 7)
             f = qp.font()
             # Lupe auf eine Ecke im Logo
             zc, zr = L["zc"], L["zr"]
@@ -961,6 +983,7 @@ def make_dialog(params=None, update=False):
             self.p = dict(params) if params else load_prefs()
             self.vlib = library_tools("vbit")
             self.elib = library_tools("endmill")
+            self.chip, self.chip_hint, self._chip_busy = {}, {}, False
             self.w = {}
             lay = QtWidgets.QVBoxLayout(self)
             top = QtWidgets.QHBoxLayout()
@@ -1178,9 +1201,17 @@ def make_dialog(params=None, update=False):
             sr.setToolTip(translate("VInlay", "Rounding of all corners in the logo. It cannot be smaller than the V-bit allows (half the V-bit width at the surface). Larger values round the logo further: softer shapes, more robust fit, fewer fine details."))
             self.top.add_input("r", sr)
             f.addRow(self.top)
+            self.lb_detail = QtWidgets.QLabel("")
+            self.lb_detail.setWordWrap(True)
+            f.addRow(self.lb_detail)
             return w
 
-        def _tool_group(self, title, kind, lib, prefix):
+        # Werkzeuggruppen: kind -> (Kombi-Schluessel, Durchmesser-Schluessel, Suffix der Schnittwerte)
+        TOOL_KEYS = {"vbit": ("vbit_combo", None, "v"), "endmill": ("clear_combo", "clear_d", "c"),
+                     "endmill_m": ("clear_m_combo", "clear_d_m", "cm")}
+
+        def _tool_group(self, title, kind, lib):
+            combo_key, diam_key, sfx = self.TOOL_KEYS[kind]
             g = QtWidgets.QGroupBox(title)
             f = QtWidgets.QFormLayout(g)
             cb = QtWidgets.QComboBox()
@@ -1188,27 +1219,74 @@ def make_dialog(params=None, update=False):
             for i, lab, pr in lib:
                 cb.addItem(lab, i)
             cb.currentIndexChanged.connect(lambda _=None, k=kind: self.tool_changed(k))
-            self.w[prefix + "_combo"] = cb
+            self.w[combo_key] = cb
             f.addRow(translate("VInlay", "Tool"), cb)
             if kind == "vbit":
                 f.addRow(translate("VInlay", "Tip angle"), self._spin("vbit_angle", 5, 150, 1, 5, "\u00b0"))
                 f.addRow(translate("VInlay", "Tip width"), self._spin("vbit_tip", 0, 5, 3, 0.05, "mm"))
                 f.addRow(translate("VInlay", "Shank diameter"), self._spin("vbit_shank", 0.5, 25, 3, 0.1, "mm"))
-                sfx = "v"
             else:
-                f.addRow(translate("VInlay", "Diameter"), self._spin("clear_d", 0.5, 50, 2, 0.5, "mm"))
-                sfx = "c"
+                f.addRow(translate("VInlay", "Diameter"), self._spin(diam_key, 0.5, 50, 2, 0.5, "mm"))
+            fl = self._spin("flutes_" + sfx, 1, 8, 0, 1, "")
+            fl.setToolTip(translate("VInlay", "Number of cutting edges. Comes from the tool library if it is stored there."))
+            f.addRow(translate("VInlay", "Flutes"), fl)
             f.addRow(translate("VInlay", "Spindle speed"), self._spin("rpm_" + sfx, 0, 60000, 0, 1000, translate("VInlay", "rpm")))
             f.addRow(translate("VInlay", "Feed rate"), self._spin("feed_" + sfx, 1, 20000, 0, 50, "mm/min"))
+            # Zahnvorschub: aus Vorschub berechnet; Eingabe setzt den Vorschub
+            ch = QtWidgets.QDoubleSpinBox()
+            ch.setRange(0, 2)
+            ch.setDecimals(3)
+            ch.setSingleStep(0.005)
+            ch.setSuffix(" " + translate("VInlay", "mm/tooth"))
+            ch.setToolTip(translate("VInlay", "Chip load = feed rate / (spindle speed x flutes). Entering a value "
+                                              "sets the feed rate. Too small a chip load burns the wood and dulls "
+                                              "the cutter, too large a chip load breaks it."))
+            ch.valueChanged.connect(lambda v, x=sfx: self._chip_edited(x, v))
+            self.chip[sfx] = ch
+            hint = QtWidgets.QLabel("")
+            hint.setStyleSheet("color: gray;")
+            self.chip_hint[sfx] = hint
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(ch)
+            row.addWidget(hint, 1)
+            f.addRow(translate("VInlay", "Chip load"), row)
             f.addRow(translate("VInlay", "Plunge rate"), self._spin("plunge_" + sfx, 1, 5000, 0, 10, "mm/min"))
             f.addRow(translate("VInlay", "Step down"), self._spin("stepdown_" + sfx, 0.05, 20, 2, 0.1, "mm"))
             f.addRow(translate("VInlay", "Stepover"), self._spin("stepover_" + sfx, 0, 100, 0, 1, "%", translate("VInlay", "automatic") if kind == "vbit" else None))
             return g
 
+        def _chip_edited(self, sfx, v):
+            if self._chip_busy or v <= 0:
+                return
+            feed = v * self.w["rpm_" + sfx].value() * self.w["flutes_" + sfx].value()
+            if feed > 0:
+                self.w["feed_" + sfx].setValue(feed)
+
+        def _update_chips(self):
+            self._chip_busy = True
+            try:
+                for sfx, ch in self.chip.items():
+                    c = chipload(self.w["feed_" + sfx].value(), self.w["rpm_" + sfx].value(), self.w["flutes_" + sfx].value())
+                    if not ch.hasFocus():
+                        ch.setValue(c)
+                    hint = self.chip_hint[sfx]
+                    if sfx == "v":
+                        hint.setText("")
+                        continue
+                    lo, hi = chipload_range(self.w["clear_d" if sfx == "c" else "clear_d_m"].value())
+                    txt = translate("VInlay", "usual in wood: {a:.2f}-{b:.2f}").format(a=lo, b=hi)
+                    if c < lo * 0.7:
+                        txt += "  " + translate("VInlay", "(low: risk of burning)")
+                    elif c > hi * 1.3:
+                        txt += "  " + translate("VInlay", "(high)")
+                    hint.setText(txt)
+            finally:
+                self._chip_busy = False
+
         def _tab_tools(self):
             w = QtWidgets.QWidget()
             lay = QtWidgets.QVBoxLayout(w)
-            lay.addWidget(self._tool_group(translate("VInlay", "V-bit (walls and remaining areas)"), "vbit", self.vlib, "vbit"))
+            lay.addWidget(self._tool_group(translate("VInlay", "V-bit (walls and remaining areas)"), "vbit", self.vlib))
             chk = QtWidgets.QCheckBox(translate("VInlay", "Also use a clearing tool"))
             chk.setToolTip(translate("VInlay", "An end mill clears large areas quickly, the V-bit then only cuts the walls and the narrow spots."))
             self.w["use_clear"] = chk
@@ -1217,19 +1295,37 @@ def make_dialog(params=None, update=False):
             lay.addWidget(self._est_box())
             self.clear_sketch.setFixedHeight(300)
             lay.addWidget(self.clear_sketch)
-            grp = self._tool_group(translate("VInlay", "Clearing tool (end mill)"), "endmill", self.elib, "clear")
+            grp = self._tool_group(translate("VInlay", "Clearing tool (end mill)"), "endmill", self.elib)
             lay.addWidget(grp)
+            same = QtWidgets.QCheckBox(translate("VInlay", "Same clearing tool for pocket and plug"))
+            same.setToolTip(translate("VInlay", "Uncheck to use a different end mill for the plug, e.g. a larger one "
+                                                "for the large area around the logo."))
+            self.w["clear_same"] = same
+            lay.addWidget(same)
+            grp_m = self._tool_group(translate("VInlay", "Clearing tool for the plug (end mill)"), "endmill_m", self.elib)
+            lay.addWidget(grp_m)
             lay.addStretch(1)
-            chk.toggled.connect(grp.setVisible)
+            chk.toggled.connect(self._clear_visibility)
+            same.toggled.connect(self._clear_visibility)
             chk.toggled.connect(self.update_info)
-            grp.setVisible(False)
-            self.clear_group = grp
+            same.toggled.connect(self.update_info)
+            self.clear_group, self.clear_group_m = grp, grp_m
+            self._clear_visibility()
             sa = QtWidgets.QScrollArea()
             sa.setWidgetResizable(True)
             sa.setFrameShape(QtWidgets.QFrame.NoFrame)
             sa.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
             sa.setWidget(w)
             return sa
+
+        def _clear_visibility(self, *_):
+            use = self.w["use_clear"].isChecked()
+            same = self.w["clear_same"].isChecked()
+            self.clear_group.setVisible(use)
+            self.w["clear_same"].setVisible(use)
+            self.clear_group_m.setVisible(use and not same)
+            self.clear_group.setTitle(translate("VInlay", "Clearing tool (end mill)") if same else
+                                      translate("VInlay", "Clearing tool for the pocket (end mill)"))
 
         def _est_box(self):
             g = QtWidgets.QGroupBox(translate("VInlay", "Estimated machining time (approx.)"))
@@ -1268,7 +1364,42 @@ def make_dialog(params=None, update=False):
             g = getattr(self.top, "geom", None) if hasattr(self, "top") else None
             return None if g is None or g.is_empty else g
 
+        def _run_details(self):
+            if not hasattr(self, "lb_detail"):
+                return
+            g = self._est_geom()
+            if g is None:
+                self.top.set_changes([], [])
+                self.lb_detail.setText("")
+                return
+            try:
+                p = self.values()
+                d = derive(p)
+                key = (id(g), round(p["width"], 3), round(d["corner_r"], 4))
+                if getattr(self, "_detail_key", None) != key:
+                    self._detail_key = key
+                    self._detail = detail_changes(g, p, d)
+                cut, fill = self._detail
+            except Exception:
+                return
+            self.top.set_changes(cut, fill)
+            if not cut and not fill:
+                self.lb_detail.setStyleSheet("color: #2e7d32;")
+                self.lb_detail.setText(translate("VInlay", "All details of the graphic can be cut with this V-bit."))
+                return
+            parts = []
+            if cut:
+                parts.append(translate("VInlay", "{n} spot(s) are too fine for the V-bit and are cut away (red, {a:.1f} mm²).").format(
+                    n=len(cut), a=sum(q.area for q in cut)))
+            if fill:
+                parts.append(translate("VInlay", "{n} gap(s) are narrower than the V-bit and are filled (blue, {a:.1f} mm²).").format(
+                    n=len(fill), a=sum(q.area for q in fill)))
+            parts.append(translate("VInlay", "Remedy: make the logo larger or use a V-bit with a smaller angle or tip."))
+            self.lb_detail.setStyleSheet("color: #c62828;")
+            self.lb_detail.setText("\u26a0 " + " ".join(parts))
+
         def _run_estimate(self):
+            self._run_details()
             try:
                 p = self.values()
                 g = self._est_geom()
@@ -1277,7 +1408,8 @@ def make_dialog(params=None, update=False):
                     self._show_estimate()
                     return
                 keys = ("width", "depth", "glue_gap", "surface_gap", "fit_adjust", "vbit_angle", "vbit_tip",
-                        "corner_r", "male_margin", "clear_d", "feed_c", "stepover_c", "stepdown_c",
+                        "corner_r", "male_margin", "clear_d", "feed_c", "stepover_c", "stepdown_c", "clear_same",
+                        "clear_d_m", "feed_cm", "stepover_cm", "stepdown_cm",
                         "feed_v", "stepover_v", "stepdown_v")
                 key = (id(g),) + tuple(round(float(p[k]), 4) for k in keys)
                 if self._est_cache[0] != key:
@@ -1381,9 +1513,11 @@ def make_dialog(params=None, update=False):
 
         # ---------- Logik
         def tool_changed(self, kind):
+            combo_key, diam_key, sfx = self.TOOL_KEYS[kind]
+            lib = self.vlib if kind == "vbit" else self.elib
+            i = self.w[combo_key].currentData()
+            pr = {k: p for k, _, p in lib}.get(i)
             if kind == "vbit":
-                i = self.w["vbit_combo"].currentData()
-                pr = {k: p for k, _, p in self.vlib}.get(i)
                 for k in ("vbit_angle", "vbit_tip", "vbit_shank"):
                     self.w[k].setEnabled(not i)
                 if pr:
@@ -1394,11 +1528,13 @@ def make_dialog(params=None, update=False):
                     if pr.get("Diameter"):
                         self.w["vbit_shank"].setValue(pr["Diameter"])
             else:
-                i = self.w["clear_combo"].currentData()
-                pr = {k: p for k, _, p in self.elib}.get(i)
-                self.w["clear_d"].setEnabled(not i)
+                self.w[diam_key].setEnabled(not i)
                 if pr and pr.get("Diameter"):
-                    self.w["clear_d"].setValue(pr["Diameter"])
+                    self.w[diam_key].setValue(pr["Diameter"])
+            has_fl = bool(pr and pr.get("Flutes"))
+            if has_fl:
+                self.w["flutes_" + sfx].setValue(pr["Flutes"])
+            self.w["flutes_" + sfx].setEnabled(not has_fl)
             self.update_info()
 
         def pick_svg(self):
@@ -1448,6 +1584,8 @@ def make_dialog(params=None, update=False):
             p["use_clear"] = self.w["use_clear"].isChecked()
             p["vbit_id"] = self.w["vbit_combo"].currentData() or ""
             p["clear_id"] = self.w["clear_combo"].currentData() or ""
+            p["clear_id_m"] = self.w["clear_m_combo"].currentData() or ""
+            p["clear_same"] = self.w["clear_same"].isChecked()
             p["source"] = "selection" if self.rb_sel.isChecked() else "svg"
             p["svg_path"] = self.ed_svg.text().strip()
             p["outdir"] = self.ed_out.text().strip()
@@ -1467,9 +1605,9 @@ def make_dialog(params=None, update=False):
                 if isinstance(s, QtWidgets.QDoubleSpinBox) and k in p:
                     s.setValue(float(p[k]))
             self.w["use_clear"].setChecked(bool(p["use_clear"]))
-            if hasattr(self, "clear_group"):
-                self.clear_group.setVisible(bool(p["use_clear"]))
-            for key, lib_key in (("vbit_combo", "vbit_id"), ("clear_combo", "clear_id")):
+            self.w["clear_same"].setChecked(bool(p.get("clear_same", True)))
+            self._clear_visibility()
+            for key, lib_key in (("vbit_combo", "vbit_id"), ("clear_combo", "clear_id"), ("clear_m_combo", "clear_id_m")):
                 cb = self.w[key]
                 idx = cb.findData(p[lib_key]) if p[lib_key] else 0
                 cb.setCurrentIndex(max(0, idx))
@@ -1530,6 +1668,8 @@ def make_dialog(params=None, update=False):
                 if hasattr(self, "_est_timer"):
                     self._show_estimate()
                     self._est_timer.start(500)
+                if getattr(self, "chip", None):
+                    self._update_chips()
                 if getattr(self, "derived", None):
                     self.derived["t"].setText(f"{d['t']:.2f} mm")
                     self.derived["h"].setText(f"{d['h']:.2f} mm")
