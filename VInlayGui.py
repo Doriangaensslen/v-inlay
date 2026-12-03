@@ -984,6 +984,7 @@ def make_dialog(params=None, update=False):
             self.vlib = library_tools("vbit")
             self.elib = library_tools("endmill")
             self.chip, self.chip_hint, self._chip_busy = {}, {}, False
+            self.chip_target = {}      # sfx -> (Zahnvorschub, aus Bibliothek?)
             self.w = {}
             lay = QtWidgets.QVBoxLayout(self)
             top = QtWidgets.QHBoxLayout()
@@ -1229,9 +1230,14 @@ def make_dialog(params=None, update=False):
                 f.addRow(translate("VInlay", "Diameter"), self._spin(diam_key, 0.5, 50, 2, 0.5, "mm"))
             fl = self._spin("flutes_" + sfx, 1, 8, 0, 1, "")
             fl.setToolTip(translate("VInlay", "Number of cutting edges. Comes from the tool library if it is stored there."))
+            fl.valueChanged.connect(lambda _=None, x=sfx: self._apply_chip_target(x))
             f.addRow(translate("VInlay", "Flutes"), fl)
-            f.addRow(translate("VInlay", "Spindle speed"), self._spin("rpm_" + sfx, 0, 60000, 0, 1000, translate("VInlay", "rpm")))
-            f.addRow(translate("VInlay", "Feed rate"), self._spin("feed_" + sfx, 1, 20000, 0, 50, "mm/min"))
+            rp = self._spin("rpm_" + sfx, 0, 60000, 0, 1000, translate("VInlay", "rpm"))
+            rp.valueChanged.connect(lambda _=None, x=sfx: self._apply_chip_target(x))
+            f.addRow(translate("VInlay", "Spindle speed"), rp)
+            fd = self._spin("feed_" + sfx, 1, 20000, 0, 50, "mm/min")
+            fd.valueChanged.connect(lambda _=None, x=sfx: self._feed_edited(x))
+            f.addRow(translate("VInlay", "Feed rate"), fd)
             # Zahnvorschub: aus Vorschub berechnet; Eingabe setzt den Vorschub
             ch = QtWidgets.QDoubleSpinBox()
             ch.setRange(0, 2)
@@ -1256,11 +1262,29 @@ def make_dialog(params=None, update=False):
             return g
 
         def _chip_edited(self, sfx, v):
+            """Zahnvorschub eingegeben: bleibt fest, der Vorschub folgt Drehzahl und Schneiden."""
             if self._chip_busy or v <= 0:
                 return
-            feed = v * self.w["rpm_" + sfx].value() * self.w["flutes_" + sfx].value()
+            self.chip_target[sfx] = (v, False)
+            self._apply_chip_target(sfx)
+
+        def _apply_chip_target(self, sfx):
+            if self._chip_busy or getattr(self, "_auto_feed", False) or getattr(self, "_loading", False) \
+                    or sfx not in self.chip_target:
+                return
+            feed = self.chip_target[sfx][0] * self.w["rpm_" + sfx].value() * self.w["flutes_" + sfx].value()
             if feed > 0:
-                self.w["feed_" + sfx].setValue(feed)
+                self._auto_feed = True
+                try:
+                    self.w["feed_" + sfx].setValue(feed)
+                finally:
+                    self._auto_feed = False
+                self.update_info()
+
+        def _feed_edited(self, sfx):
+            # Vorschub von Hand geaendert: dann gilt er, nicht mehr der feste Zahnvorschub
+            if not getattr(self, "_auto_feed", False) and not getattr(self, "_loading", False):
+                self.chip_target.pop(sfx, None)
 
         def _update_chips(self):
             self._chip_busy = True
@@ -1270,11 +1294,14 @@ def make_dialog(params=None, update=False):
                     if not ch.hasFocus():
                         ch.setValue(c)
                     hint = self.chip_hint[sfx]
+                    lib = sfx in self.chip_target and self.chip_target[sfx][1]
                     if sfx == "v":
-                        hint.setText("")
+                        hint.setText(translate("VInlay", "from tool library") if lib else "")
                         continue
                     lo, hi = chipload_range(self.w["clear_d" if sfx == "c" else "clear_d_m"].value())
                     txt = translate("VInlay", "usual in wood: {a:.2f}-{b:.2f}").format(a=lo, b=hi)
+                    if lib:
+                        txt = translate("VInlay", "from tool library") + ", " + txt
                     if c < lo * 0.7:
                         txt += "  " + translate("VInlay", "(low: risk of burning)")
                     elif c > hi * 1.3:
@@ -1584,9 +1611,19 @@ def make_dialog(params=None, update=False):
                 if pr and pr.get("Diameter"):
                     self.w[diam_key].setValue(pr["Diameter"])
             has_fl = bool(pr and pr.get("Flutes"))
-            if has_fl:
-                self.w["flutes_" + sfx].setValue(pr["Flutes"])
+            self._auto_feed = True     # Schneidenzahl aus der Bibliothek: noch keinen Vorschub nachfuehren
+            try:
+                if has_fl:
+                    self.w["flutes_" + sfx].setValue(pr["Flutes"])
+            finally:
+                self._auto_feed = False
             self.w["flutes_" + sfx].setEnabled(not has_fl)
+            if pr and pr.get("Chipload") and not getattr(self, "_loading", False):
+                # Zahnvorschub aus der Werkzeugbibliothek: Vorschub = Zahnvorschub x Drehzahl x Schneiden
+                self.chip_target[sfx] = (pr["Chipload"], True)
+                self._apply_chip_target(sfx)
+            elif self.chip_target.get(sfx, (0, False))[1]:
+                self.chip_target.pop(sfx, None)
             self.update_info()
 
         def pick_svg(self):
@@ -1653,6 +1690,14 @@ def make_dialog(params=None, update=False):
             return p
 
         def set_values(self, p):
+            self._loading = True
+            try:
+                self._set_values(p)
+            finally:
+                self._loading = False
+            self.update_info()
+
+        def _set_values(self, p):
             for k, s in self.w.items():
                 if isinstance(s, QtWidgets.QDoubleSpinBox) and k in p:
                     s.setValue(float(p[k]))

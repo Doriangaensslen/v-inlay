@@ -13,7 +13,8 @@ other CAM job.
   any time. Your own changes to the jobs (origin, feeds, post processor) are kept.
 - V-bit for walls and narrow areas, optional end mill for fast clearing of large areas
   (the same for both boards or a separate one for the plug).
-- Chip load is shown for every tool and can be entered to set the feed rate.
+- Chip load is shown for every tool and can be entered to set the feed rate; for tools from the
+  tool library the chip load stored there is used.
 - Warning when parts of the graphic are too fine for the V-bit, marked in the preview,
   with a tip how large the logo must be (or how pointed the V-bit) to keep all details.
 - Tools from the FreeCAD tool library or custom values.

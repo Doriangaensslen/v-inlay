@@ -689,12 +689,23 @@ def library_tools(kind):
             if kind == "endmill" and shape != "endmill":
                 continue
 
+            raw = {}
+            try:
+                dd = tb.to_dict()
+                for sec in ("parameter", "attribute", "parameters", "attributes"):
+                    raw.update(dd.get(sec) or {})
+            except Exception:
+                pass
+
             def val(k):
                 try:
                     q = tb.get_property(k)
                     return float(q.Value) if hasattr(q, "Value") else float(q)
                 except Exception:
-                    return None
+                    pass
+                # Attribute wie Chipload/Flutes stehen je nach Version nur im Asset-Dictionary ("0.05 mm")
+                m = re.match(r"\s*([-+]?[0-9]*[.,]?[0-9]+)", str(raw.get(k, "")))
+                return float(m.group(1).replace(",", ".")) if m else None
             out.append((tb.get_id(), tb.label, dict(Diameter=val("Diameter"), CuttingEdgeAngle=val("CuttingEdgeAngle"),
                                                     TipDiameter=val("TipDiameter"), CuttingEdgeHeight=val("CuttingEdgeHeight"),
                                                     Flutes=val("Flutes"), Chipload=val("Chipload"))))
