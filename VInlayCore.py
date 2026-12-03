@@ -1079,7 +1079,8 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         if src.ViewObject:
             src.ViewObject.Visibility = False
         doc.recompute()
-        job = PJ.Create("VInlay_Job", [src])
+        # Name muss mit "Job" beginnen: daran erkennt FreeCAD (Simulator u.a.), dass ein CAM-Job existiert
+        job = PJ.Create("Job", [src])
         _tag(job, "job_" + kind)
         doc.recompute()
         # Rohteil = zugeschnittenes Brett, ohne Zugabe
