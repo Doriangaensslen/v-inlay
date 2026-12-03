@@ -776,8 +776,8 @@ def _setup_pocket(op, base, tc, stepover, stepdown, depth, extra_offset=0.0):
     op.Base = base
     op.StepOver = max(1, int(round(stepover)))
     op.ExtraOffset = extra_offset
-    # ZigZagOffset = Raster + Randkontur; reines "Offset" laesst Stege stehen
-    op.ClearingPattern = "ZigZagOffset"
+    # Raster + Randkontur; reines "Offset" laesst Stege stehen
+    _zigzag_with_outline(op)
     for prop in ("StartDepth", "FinalDepth", "StepDown"):
         op.setExpression(prop, None)
     op.StartDepth = 0
@@ -809,7 +809,7 @@ def _path_lines(op, zmax):
                 pts = [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cy + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n + 1)]
             else:
                 pts.append((nx, ny))
-            if max(z, nz) <= zmax + 1e-6:
+            if max(z, nz) <= zmax + 1e-3:
                 lines.append(pts)
         x, y, z = nx, ny, nz
     return lines
@@ -906,11 +906,6 @@ def _face_sets(shape, nb, depth):
     return floor, vfaces
 
 
-def _tool_dia(tc):
-    q = tc.Tool.Diameter
-    return float(q.Value) if hasattr(q, "Value") else float(q)
-
-
 def _new_pocket(job, name, tc):
     """PocketShape anlegen, ohne dass FreeCAD nach dem Werkzeug fragt."""
     import Path.Op.PocketShape as OP
@@ -923,8 +918,27 @@ def _new_pocket(job, name, tc):
         for t in others:
             job.Tools.addObject(t)
     op.ToolController = tc
-    op.ClearingPattern = "ZigZagOffset"
+    _zigzag_with_outline(op)
     return op
+
+
+def _zigzag_with_outline(op):
+    """Raster mit abschliessender Randbahn. FreeCAD 1.1: Muster "ZigZagOffset".
+    Neuere Versionen (26.x): Muster "ZigZag" plus ein Schlichtdurchgang ohne Aufmass."""
+    try:
+        enums = op.getEnumerationsOfProperty("ClearingPattern") or []
+    except Exception:
+        enums = []
+    if "ZigZagOffset" in enums:
+        op.ClearingPattern = "ZigZagOffset"
+        return
+    op.ClearingPattern = "ZigZag"
+    if hasattr(op, "FinishingPasses"):
+        op.FinishingPasses = 1
+    if hasattr(op, "FinishingOffset"):
+        op.FinishingOffset = 0
+    if hasattr(op, "FinishingOneStepDown"):
+        op.FinishingOneStepDown = False
 
 
 def _vbit_spec(p):
