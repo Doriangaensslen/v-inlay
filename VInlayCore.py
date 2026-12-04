@@ -92,6 +92,7 @@ DEFAULTS = dict(
     outdir="",
     prefix="",
     post="grbl",
+    machine="auto",            # Maschine aus FreeCAD (ab 26.x); "auto" = erste vorhandene, "" = keine (Postprozessor)
     make_female=True,
     make_male=True,
     check=True,
@@ -981,6 +982,9 @@ def _make_ctool(doc, p, kind):
     return t
 
 
+MACHINE_NOTES = []
+
+
 def _ensure_tc(doc, job, role, kind, p, d, old, number):
     """Werkzeugsteuerung holen/anlegen. Bestehende Einstellungen bleiben, ausser der Dialogwert hat sich geaendert."""
     tcs = {_role(t): t for t in job.Tools.Group if _role(t)}
@@ -992,6 +996,7 @@ def _ensure_tc(doc, job, role, kind, p, d, old, number):
         tool = _make_vtool(doc, p, d, kind) if role == "vbit" else _make_ctool(doc, p, kind)
         tc = _tool_controller(doc, job, tool, number, p["rpm_" + sfx], p["feed_" + sfx], p["plunge_" + sfx])
         _tag(tc, role)
+        MACHINE_NOTES.extend(_apply_machine(tc, p, sfx))
         return tc
     if spec_now != spec_old:
         _set_tool(doc, tc, _make_vtool(doc, p, d, kind) if role == "vbit" else _make_ctool(doc, p, kind), kind)
@@ -1002,6 +1007,7 @@ def _ensure_tc(doc, job, role, kind, p, d, old, number):
         tc.HorizFeed = f"{p['feed_' + sfx]} mm/min"
     if old is None or p["plunge_" + sfx] != old["plunge_" + sfx]:
         tc.VertFeed = f"{p['plunge_' + sfx]} mm/min"
+    MACHINE_NOTES.extend(_apply_machine(tc, p, sfx))
     return tc
 
 
@@ -1105,6 +1111,8 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         job.OrderOutputBy = "Tool"
         if p["post"]:
             job.PostProcessor = p["post"]
+        if hasattr(job, "Machine"):
+            job.Machine = p.get("machine", "")
         default = list(job.Tools.Group)
     else:
         clone, src = _job_model(job)
@@ -1112,6 +1120,8 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         src.Label = translate("VInlay", "{name} {kind} model").format(name=name, kind=kind_label(kind))
         if old and p["post"] != old.get("post") and p["post"]:
             job.PostProcessor = p["post"]
+        if hasattr(job, "Machine") and job.Machine != p.get("machine", ""):
+            job.Machine = p.get("machine", "")
         default = []
         doc.recompute()
     job.Label = f"{name} {kind_label(kind)}"
@@ -1182,6 +1192,63 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     return job, pairs
 
 
+def available_machines():
+    """Namen der in FreeCAD angelegten Maschinen (ab FreeCAD 26.x), sonst leere Liste."""
+    try:
+        from Machine.models.machine import MachineFactory
+        return list(MachineFactory.list_configurations())
+    except Exception:
+        return []
+
+
+def resolve_machine(name):
+    if name == "auto":
+        ms = available_machines()
+        return ms[0] if ms else ""
+    return name or ""
+
+
+def get_machine(name):
+    if not name:
+        return None
+    try:
+        from Machine.models.machine import MachineFactory
+        return MachineFactory.get_machine(name)
+    except Exception:
+        return None
+
+
+def machine_limits(name):
+    """(max. Eilgang XY, max. Eilgang Z) in mm/min aus der Maschine, oder None."""
+    m = get_machine(name)
+    if m is None:
+        return None
+    ax = m.linear_axes
+    try:
+        return min(ax["X"].max_velocity, ax["Y"].max_velocity), ax["Z"].max_velocity
+    except Exception:
+        return None
+
+
+def _apply_machine(tc, p, sfx):
+    """Eilgang der Werkzeugsteuerung aus der Maschine; Vorschuebe auf die Achsgrenzen begrenzen.
+    Rueckgabe: Liste von Hinweisen."""
+    lim = machine_limits(p.get("machine"))
+    if lim is None or not hasattr(tc, "HorizRapid"):
+        return []
+    xy, z = lim
+    tc.HorizRapid = f"{xy} mm/min"
+    tc.VertRapid = f"{z} mm/min"
+    out = []
+    if p["feed_" + sfx] > xy:
+        tc.HorizFeed = f"{xy} mm/min"
+        out.append(translate("VInlay", "{tc}: feed rate {f:.0f} mm/min is above the machine limit, limited to {m:.0f} mm/min.").format(tc=tc.Label, f=p["feed_" + sfx], m=xy))
+    if p["plunge_" + sfx] > z:
+        tc.VertFeed = f"{z} mm/min"
+        out.append(translate("VInlay", "{tc}: plunge rate {f:.0f} mm/min is above the Z limit of the machine, limited to {m:.0f} mm/min.").format(tc=tc.Label, f=p["plunge_" + sfx], m=z))
+    return out
+
+
 def available_posts():
     import Path
     d = os.path.join(os.path.dirname(Path.__file__), "Post", "scripts")
@@ -1213,7 +1280,31 @@ def delete_job(doc, job):
             pass
 
 
-def export_gcode(pairs, outdir, prefix, post):
+def _export_machine(job, pairs, outdir, prefix):
+    """Neuer Ablauf ab FreeCAD 26.x: Postprozessor aus der Maschine, ein Abschnitt pro Werkzeug."""
+    from Path.Post.Processor import PostProcessorFactory
+    m = get_machine(job.Machine)
+    post = (m.postprocessor_file_name if m else "") or "generic"
+    pp = PostProcessorFactory.get_post_processor(job, post)
+    data = pp.export2() or []
+    try:
+        ext = pp.get_file_extension() or "nc"
+    except Exception:
+        ext = "nc"
+    names = {re.sub(r"\W", "_", tc.Label): op.Label for tc, op, _ in pairs}
+    files = []
+    for i, (sec, gcode) in enumerate(data):
+        label = next((v for k, v in names.items() if k and k in sec), sec or str(i + 1))
+        fn = os.path.join(outdir, f"{prefix}{label}.{ext}".replace(" ", "_"))
+        with open(fn, "w", encoding="utf-8") as f:
+            f.write(gcode)
+        files.append(fn)
+    return files
+
+
+def export_gcode(pairs, outdir, prefix, post, job=None):
+    if job is not None and getattr(job, "Machine", ""):
+        return _export_machine(job, pairs, outdir, prefix)
     mod = importlib.import_module(f"Path.Post.scripts.{post}_post")
     files = []
     for tc, op, _ in pairs:
@@ -1343,6 +1434,8 @@ def create_or_update(p, setup=None, doc=None):
     geo.Label = translate("VInlay", "{name} source geometry").format(name=setup.Label)
 
     jobs, report, files = [], [], []
+    MACHINE_NOTES.clear()
+    p = dict(p, machine=resolve_machine(p.get("machine", "")))
     wanted = []
     if p["make_female"]:
         wanted.append(("Tasche", _board(reg["female"], reg["female"], p["female_board_margin"],
@@ -1386,7 +1479,7 @@ def create_or_update(p, setup=None, doc=None):
                                      (os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")))
             os.makedirs(outdir, exist_ok=True)
             prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
-            files += export_gcode(pairs, outdir, prefix, p["post"])
+            files += export_gcode(pairs, outdir, prefix, p["post"], job)
 
     setup.Parameters = json.dumps({k: p[k] for k in DEFAULTS})
     setup.SourceObjects = src_objs
@@ -1406,6 +1499,7 @@ def create_or_update(p, setup=None, doc=None):
         setup.ClearingTool = f"{p['clear_d']:g} mm"
     else:
         setup.ClearingTool = translate("VInlay", "Pocket {a:g} mm, plug {b:g} mm").format(a=p["clear_d"], b=p["clear_d_m"])
+    warn += MACHINE_NOTES
     setup.Report = report + ([translate("VInlay", "Notes:")] + warn if warn else [])
     doc.recompute()
     if any("Touched" in o.State for o in doc.Objects):

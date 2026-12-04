@@ -49,6 +49,10 @@ and restart FreeCAD.
 4. Two jobs appear under the inlay object. Check them in the simulator, then create the G-code with
    **Post Process** as usual.
 
+**Machine (FreeCAD 26.x):** if you have set up a machine in the CAM machine settings, choose it on
+the output tab. The jobs then use its post processor, the rapid speeds of the tool controllers come
+from its axis speeds (for realistic cycle times), and feeds above the axis limits are reduced.
+
 Workflow: mill the pocket in the base board and the plug in the plug board, saw off the clamping
 margin in the saw zone, glue the plug face down into the pocket, then cut or plane away the plug
 board down to the surface.

@@ -4,82 +4,82 @@
 <context>
     <name>App::Property</name>
     <message>
-        <location filename="../VInlayCore.py" line="886"/>
+        <location filename="../VInlayCore.py" line="889"/>
         <source>Role in the V-Inlay (do not change)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1221"/>
+        <location filename="../VInlayCore.py" line="1334"/>
         <source>All settings (JSON)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1223"/>
+        <location filename="../VInlayCore.py" line="1336"/>
         <source>CAM jobs (pocket, plug)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1224"/>
+        <location filename="../VInlayCore.py" line="1337"/>
         <source>Source geometry of the jobs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1225"/>
+        <location filename="../VInlayCore.py" line="1338"/>
         <source>Source (if selection)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1226"/>
+        <location filename="../VInlayCore.py" line="1339"/>
         <source>Source</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1227"/>
+        <location filename="../VInlayCore.py" line="1340"/>
         <source>Size of the logo</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1228"/>
+        <location filename="../VInlayCore.py" line="1341"/>
         <source>Pocket depth</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1229"/>
+        <location filename="../VInlayCore.py" line="1342"/>
         <source>Glue gap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1230"/>
+        <location filename="../VInlayCore.py" line="1343"/>
         <source>Surface gap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1231"/>
+        <location filename="../VInlayCore.py" line="1344"/>
         <source>Fit adjustment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1232"/>
+        <location filename="../VInlayCore.py" line="1345"/>
         <source>Insertion depth of the plug</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1233"/>
+        <location filename="../VInlayCore.py" line="1346"/>
         <source>Plug height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1234"/>
+        <location filename="../VInlayCore.py" line="1347"/>
         <source>Plug smaller per side</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1236"/>
+        <location filename="../VInlayCore.py" line="1349"/>
         <source>Clearing tool</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1237"/>
+        <location filename="../VInlayCore.py" line="1350"/>
         <source>Result of the check</source>
         <translation type="unfinished"></translation>
     </message>
@@ -99,62 +99,62 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="419"/>
+        <location filename="../VInlayCore.py" line="420"/>
         <source>{n} text element(s) ignored - convert text to paths first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="421"/>
+        <location filename="../VInlayCore.py" line="422"/>
         <source>{n} &lt;use&gt; element(s) ignored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="423"/>
+        <location filename="../VInlayCore.py" line="424"/>
         <source>{n} element(s) without fill (outline only) ignored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="425"/>
+        <location filename="../VInlayCore.py" line="426"/>
         <source>No filled shapes found in the SVG.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="435"/>
+        <location filename="../VInlayCore.py" line="436"/>
         <source>Nothing selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="453"/>
+        <location filename="../VInlayCore.py" line="454"/>
         <source>The selection contains no faces or closed outlines.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="463"/>
+        <location filename="../VInlayCore.py" line="464"/>
         <source>The V-bit angle must be between 5 and 150 degrees.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="465"/>
+        <location filename="../VInlayCore.py" line="466"/>
         <source>The V-bit tip must not be negative.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="467"/>
+        <location filename="../VInlayCore.py" line="468"/>
         <source>The pocket depth must be greater than 0.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="469"/>
+        <location filename="../VInlayCore.py" line="470"/>
         <source>Gaps must not be negative.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="471"/>
+        <location filename="../VInlayCore.py" line="472"/>
         <source>The glue gap must be smaller than the pocket depth.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="497"/>
+        <location filename="../VInlayCore.py" line="500"/>
         <source>Insertion depth of the plug: {t:.2f} mm
 Plug smaller per side by: {o:.3f} mm
 Plug height (cutting depth plug): {h:.2f} mm
@@ -164,148 +164,158 @@ V-bit stepover: {so:.0f} % (auto {sa} %), max. ridge {rg:.2f} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="713"/>
+        <location filename="../VInlayCore.py" line="716"/>
         <source>Tool library not readable: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="729"/>
+        <location filename="../VInlayCore.py" line="732"/>
         <source>Tool {id} not found ({e}), using custom values.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="858"/>
+        <location filename="../VInlayCore.py" line="861"/>
         <source>TOO CLOSE</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="859"/>
+        <location filename="../VInlayCore.py" line="862"/>
         <source>  {op}: distance to contour {dist:.3f} mm (target {soll:.3f}) {flag}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="864"/>
+        <location filename="../VInlayCore.py" line="867"/>
         <source>  WARNING: {n} spot(s) on the floor with ridges &gt; {tol:.2f} mm ({a:.1f} mm²), e.g. at X{x:.1f} Y{y:.1f}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="866"/>
+        <location filename="../VInlayCore.py" line="869"/>
         <source>  Floor: no ridge higher than {tol:.2f} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="951"/>
+        <location filename="../VInlayCore.py" line="971"/>
         <source>V-bit {a:g}° x {t:g} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="959"/>
+        <location filename="../VInlayCore.py" line="979"/>
         <source>End mill {d:g} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1013"/>
+        <location filename="../VInlayCore.py" line="1038"/>
         <source>Job display: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1023"/>
+        <location filename="../VInlayCore.py" line="1048"/>
         <source>Operation display: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1030"/>
+        <location filename="../VInlayCore.py" line="1055"/>
         <source>Tool display: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1070"/>
-        <location filename="../VInlayCore.py" line="1092"/>
+        <location filename="../VInlayCore.py" line="1095"/>
+        <location filename="../VInlayCore.py" line="1120"/>
         <source>{name} {kind} model</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1122"/>
+        <location filename="../VInlayCore.py" line="1152"/>
         <source>{kind} clearing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1145"/>
+        <location filename="../VInlayCore.py" line="1177"/>
         <source>{kind} V-bit walls and rest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1178"/>
+        <location filename="../VInlayCore.py" line="1245"/>
+        <source>{tc}: feed rate {f:.0f} mm/min is above the machine limit, limited to {m:.0f} mm/min.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../VInlayCore.py" line="1248"/>
+        <source>{tc}: plunge rate {f:.0f} mm/min is above the Z limit of the machine, limited to {m:.0f} mm/min.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../VInlayCore.py" line="1267"/>
         <source>Job cleanup: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1282"/>
+        <location filename="../VInlayCore.py" line="1395"/>
         <source>Selection: </source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1285"/>
+        <location filename="../VInlayCore.py" line="1398"/>
         <source>SVG file not found: </source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1298"/>
+        <location filename="../VInlayCore.py" line="1411"/>
         <source>The cutting edge height of the V-bit ({ceh:.2f} mm) is smaller than the cutting depth ({dep:.2f} mm).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1302"/>
+        <location filename="../VInlayCore.py" line="1415"/>
         <source>{n} spot(s) of the graphic are too fine for the V-bit and are cut away ({a:.1f} mm²).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1304"/>
+        <location filename="../VInlayCore.py" line="1417"/>
         <source>{n} gap(s) in the graphic are narrower than the V-bit and are filled ({a:.1f} mm²).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1321"/>
+        <location filename="../VInlayCore.py" line="1434"/>
         <source>{name} source geometry</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1348"/>
+        <location filename="../VInlayCore.py" line="1463"/>
         <source>Computing {op} ...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1353"/>
+        <location filename="../VInlayCore.py" line="1468"/>
         <source>{op}: no toolpaths - the cutter fits nowhere, operation deactivated</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1359"/>
+        <location filename="../VInlayCore.py" line="1474"/>
         <source>Checking {job} ...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1380"/>
+        <location filename="../VInlayCore.py" line="1495"/>
         <source>{a:g}°, tip {t:g} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1382"/>
+        <location filename="../VInlayCore.py" line="1497"/>
         <source>none</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1386"/>
+        <location filename="../VInlayCore.py" line="1501"/>
         <source>Pocket {a:g} mm, plug {b:g} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1387"/>
+        <location filename="../VInlayCore.py" line="1503"/>
         <source>Notes:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayCore.py" line="1393"/>
+        <location filename="../VInlayCore.py" line="1511"/>
         <source>Done in {s:.0f} s</source>
         <translation type="unfinished"></translation>
     </message>
@@ -840,131 +850,146 @@ V-bit stepover {so:.0f} % (auto {sa} %), max. ridge {rg:.2f} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1531"/>
+        <location filename="../VInlayGui.py" line="1535"/>
         <source>Name of the inlay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1535"/>
+        <location filename="../VInlayGui.py" line="1539"/>
         <source>Post processor of the jobs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1536"/>
+        <location filename="../VInlayGui.py" line="1546"/>
+        <source>(none - use the post processor above)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../VInlayGui.py" line="1547"/>
+        <source>Machine from the CAM machine settings. It supplies the post processor and the rapid speeds and axis limits for feeds and cycle time.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../VInlayGui.py" line="1549"/>
+        <source>Machine</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../VInlayGui.py" line="1550"/>
         <source>Create job for the pocket (base board)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1537"/>
+        <location filename="../VInlayGui.py" line="1551"/>
         <source>Create job for the plug</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1538"/>
+        <location filename="../VInlayGui.py" line="1552"/>
         <source>Check toolpaths after computing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1541"/>
+        <location filename="../VInlayGui.py" line="1555"/>
         <source>Also write G-code right away (one file per operation)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1545"/>
+        <location filename="../VInlayGui.py" line="1559"/>
         <source>Folder of the SVG file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1553"/>
-        <location filename="../VInlayGui.py" line="1637"/>
+        <location filename="../VInlayGui.py" line="1567"/>
+        <location filename="../VInlayGui.py" line="1651"/>
         <source>Output folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1555"/>
+        <location filename="../VInlayGui.py" line="1569"/>
         <source>Name of the job</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1556"/>
+        <location filename="../VInlayGui.py" line="1570"/>
         <source>File name prefix</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1558"/>
+        <location filename="../VInlayGui.py" line="1572"/>
         <source>Board center (= center of the logo)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1559"/>
+        <location filename="../VInlayGui.py" line="1573"/>
         <source>Front left corner</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1560"/>
+        <location filename="../VInlayGui.py" line="1574"/>
         <source>This is where you set X0/Y0 on the machine. Z0 is always the top surface of the board. Applies to both boards, marked with a cross in the sketch below.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1564"/>
+        <location filename="../VInlayGui.py" line="1578"/>
         <source>Z0 = top surface of the board</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1565"/>
+        <location filename="../VInlayGui.py" line="1579"/>
         <source>Origin X/Y</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1566"/>
+        <location filename="../VInlayGui.py" line="1580"/>
         <source>&lt;b&gt;Stock&lt;/b&gt; (cut size of the boards, for model, stock and simulation):</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1568"/>
+        <location filename="../VInlayGui.py" line="1582"/>
         <source>Wood around the logo on the base board.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1569"/>
+        <location filename="../VInlayGui.py" line="1583"/>
         <source>Around the logo the plug board is milled down to plug height. In the middle of this zone you saw off the clamping margin before gluing. It must be wider than the saw blade plus some clearance.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1570"/>
+        <location filename="../VInlayGui.py" line="1584"/>
         <source>Outer margin that stays for clamping on the machine. It is sawn off before gluing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1630"/>
+        <location filename="../VInlayGui.py" line="1644"/>
         <source>Choose SVG</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1650"/>
+        <location filename="../VInlayGui.py" line="1664"/>
         <source>Original size {w:.1f} x {h:.1f} mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1653"/>
+        <location filename="../VInlayGui.py" line="1667"/>
         <source>SVG not readable: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1777"/>
-        <location filename="../VInlayGui.py" line="1803"/>
+        <location filename="../VInlayGui.py" line="1798"/>
+        <location filename="../VInlayGui.py" line="1824"/>
         <source>Error: {e}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1808"/>
+        <location filename="../VInlayGui.py" line="1829"/>
         <source>Logo {w:.1f} x {h:.1f} mm, computed in {s:.0f} s
 
 </source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1810"/>
+        <location filename="../VInlayGui.py" line="1831"/>
         <source>
 
 Notes:
@@ -972,14 +997,14 @@ Notes:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1812"/>
+        <location filename="../VInlayGui.py" line="1833"/>
         <source>
 
 You find the jobs in the tree under the inlay object. Origin, stock, tools and feed rates can be set there as usual - they are kept when updating. Create G-code as usual with Post Process.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1851"/>
+        <location filename="../VInlayGui.py" line="1872"/>
         <source>Edit V-Inlay ...</source>
         <translation type="unfinished"></translation>
     </message>
@@ -987,12 +1012,12 @@ You find the jobs in the tree under the inlay object. Origin, stock, tools and f
 <context>
     <name>VInlay_Create</name>
     <message>
-        <location filename="../VInlayGui.py" line="1886"/>
+        <location filename="../VInlayGui.py" line="1907"/>
         <source>V-Inlay ...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1887"/>
+        <location filename="../VInlayGui.py" line="1908"/>
         <source>V-carve inlay: creates an inlay object with one CAM job each for pocket and plug</source>
         <translation type="unfinished"></translation>
     </message>

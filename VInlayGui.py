@@ -11,7 +11,7 @@ from shapely import affinity
 import FreeCADGui as Gui
 
 from VInlayCore import (QT_TRANSLATE_NOOP, kind_label, translate, DEFAULTS, estimate_times, chipload, chipload_range,
-                        detail_changes, detail_hints, PREF_PATH, available_posts, create_or_update, derive, get_params,
+                        detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text)
 
 ICON = os.path.join(os.path.dirname(__file__), "icons", "VInlay.svg")
@@ -1524,6 +1524,10 @@ def make_dialog(params=None, update=False):
             else:
                 self.est_note.setText(translate("VInlay", "Estimated from area, stepover, step down and feed rate. FreeCAD shows the exact time in the operations after creation (cycle time)."))
 
+        def _machine_changed(self, *_):
+            if self.cb_machine is not None:
+                self.cb_post.setEnabled(not self.cb_machine.currentData())
+
         def _tab_out(self):
             w = QtWidgets.QWidget()
             f = QtWidgets.QFormLayout(w)
@@ -1533,6 +1537,16 @@ def make_dialog(params=None, update=False):
             for n in available_posts():
                 self.cb_post.addItem(n)
             f.addRow(translate("VInlay", "Post processor of the jobs"), self.cb_post)
+            self.cb_machine = None
+            machines = available_machines()
+            if machines:
+                self.cb_machine = QtWidgets.QComboBox()
+                for n in machines:
+                    self.cb_machine.addItem(n, n)
+                self.cb_machine.addItem(translate("VInlay", "(none - use the post processor above)"), "")
+                self.cb_machine.setToolTip(translate("VInlay", "Machine from the CAM machine settings. It supplies the post processor and the rapid speeds and axis limits for feeds and cycle time."))
+                self.cb_machine.currentIndexChanged.connect(self._machine_changed)
+                f.addRow(translate("VInlay", "Machine"), self.cb_machine)
             self.ck_f = QtWidgets.QCheckBox(translate("VInlay", "Create job for the pocket (base board)"))
             self.ck_m = QtWidgets.QCheckBox(translate("VInlay", "Create job for the plug"))
             self.ck_c = QtWidgets.QCheckBox(translate("VInlay", "Check toolpaths after computing"))
@@ -1680,6 +1694,8 @@ def make_dialog(params=None, update=False):
             p["outdir"] = self.ed_out.text().strip()
             p["prefix"] = self.ed_prefix.text().strip()
             p["post"] = self.cb_post.currentText()
+            if self.cb_machine is not None:
+                p["machine"] = self.cb_machine.currentData()
             p["name"] = self.ed_name.text().strip() or "Inlay"
             p["export"] = self.ck_x.isChecked()
             p["make_female"] = self.ck_f.isChecked()
@@ -1714,6 +1730,11 @@ def make_dialog(params=None, update=False):
             self.ed_prefix.setText(p["prefix"])
             i = self.cb_post.findText(p["post"])
             self.cb_post.setCurrentIndex(max(0, i))
+            if self.cb_machine is not None:
+                m = p.get("machine", "auto")
+                i = 0 if m == "auto" else self.cb_machine.findData(m)
+                self.cb_machine.setCurrentIndex(i if i >= 0 else 0)
+                self._machine_changed()
             self.ck_f.setChecked(bool(p["make_female"]))
             self.ck_m.setChecked(bool(p["make_male"]))
             self.ck_c.setChecked(bool(p["check"]))
