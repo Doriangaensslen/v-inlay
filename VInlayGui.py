@@ -12,7 +12,7 @@ import FreeCADGui as Gui
 
 from VInlayCore import (QT_TRANSLATE_NOOP, kind_label, translate, DEFAULTS, estimate_times, chipload, chipload_range,
                         detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
-                        library_tools, read_svg, summary_text)
+                        library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems)
 
 ICON = os.path.join(os.path.dirname(__file__), "icons", "VInlay.svg")
 
@@ -537,7 +537,10 @@ def _stock_sketch_class():
     BASE, BASE_LINE, POCKET = QtGui.QColor(232, 196, 138), QtGui.QColor(122, 85, 35), QtGui.QColor(196, 160, 104)
     PLUG, PLUG_LINE, CLEARED = QtGui.QColor(138, 90, 43), QtGui.QColor(74, 46, 16), QtGui.QColor(196, 150, 100)
     KEYS = {"female_board_margin": "fm", "female_board_thickness": "ft",
-            "male_board_margin": "mm", "male_board_thickness": "mt", "male_margin": "sz"}
+            "male_board_margin": "mm", "male_board_thickness": "mt", "male_margin": "sz",
+            "pin_d": "pin", "pin_depth": "pin", "pin_offset": "pin"}
+    HOLE = QtGui.QColor(255, 255, 255)
+    BAD = QtGui.QColor(204, 0, 0)
 
     class StockSketch(QtWidgets.QWidget):
         def __init__(self, parent=None):
@@ -661,6 +664,8 @@ def _stock_sketch_class():
                 return
             p, d = self.p, self.d
             k, kv = L["k"], L["kv"]
+            pins = pin_positions(p, (-L["lw"] / 2, -L["lh"] / 2, L["lw"] / 2, L["lh"] / 2)) if p.get("pins") else []
+            pins_bad = bool(pin_problems(p, d)) if pins else False
             specs = [(translate("VInlay", "Base board"), L["pf"], "fm", "ft", BASE, BASE_LINE, POCKET, None, p["depth"]),
                      (translate("VInlay", "Plug board"), L["pm"], "mm", "mt", PLUG, PLUG_LINE, CLEARED, p["male_margin"], d["h"])]
             for r, (name, polys, tm, tt, fill, line, recess, clear_m, depth) in zip(L["rows"], specs):
@@ -694,7 +699,9 @@ def _stock_sketch_class():
                 qp.drawPath(self._path(polys, cx, cy, k))
                 if clear_m is not None:
                     hs = self.focus == "sz"
-                    sw, sh = L["lw"] + clear_m, L["lh"] + clear_m
+                    # Saegelinie: Mitte der Saegezone, mit Positionsloechern zwischen Loch und Zonenrand
+                    sdist = (pin_offset(p) + p["pin_d"] / 2 + clear_m) / 2 if pins else clear_m / 2
+                    sw, sh = L["lw"] + 2 * sdist, L["lh"] + 2 * sdist
                     qp.setBrush(QtCore.Qt.NoBrush)
                     qp.setPen(self._pen(fg, 1, QtCore.Qt.DashDotLine))
                     qp.drawRect(QtCore.QRectF(cx - sw * k / 2, cy - sh * k / 2, sw * k, sh * k))
@@ -713,6 +720,19 @@ def _stock_sketch_class():
                         qp.setPen(col)
                         qp.drawText(QtCore.QPointF(L["xin"] + 16 - qp.fontMetrics().horizontalAdvance(translate("VInlay", "Saw zone")),
                                                    wi.y() + 17), translate("VInlay", "Saw zone"))
+                # Positionsloecher (Stempel gespiegelt, er liegt beim Verleimen umgedreht auf dem Grundholz)
+                hp = self.focus == "pin"
+                front_holes = []
+                for px, py in pins:
+                    if clear_m is not None:
+                        px = -px
+                    rr = max(2.0, p["pin_d"] / 2 * k)
+                    qp.setPen(self._pen(BAD if pins_bad else (ACCENT if hp else fg), 2 if (hp or pins_bad) else 1.2))
+                    qp.setBrush(HOLE)
+                    qp.drawEllipse(QtCore.QPointF(cx + px * k, cy - py * k), rr, rr)
+                    z_top = 0.0 if clear_m is None else depth
+                    hd = min(p["pin_depth"] + z_top, r["th"]) - z_top
+                    front_holes.append(QtCore.QRectF(cx + px * k - rr, front.top() + z_top * kv, 2 * rr, max(1.0, hd * kv)))
                 # Mass Rand: von der Brettkante zum Logo bzw. zur Ausraeumflaeche (unten rechts)
                 inner_w = L["lw"] + (2 * clear_m if clear_m is not None else 0)
                 inner_h = L["lh"] + (2 * clear_m if clear_m is not None else 0)
@@ -743,6 +763,10 @@ def _stock_sketch_class():
                     qp.drawRect(QtCore.QRectF(cx - rw / 2, front.top(), rw, dz))
                     qp.setBrush(fill)
                     qp.drawRect(QtCore.QRectF(cx - L["lw"] * k / 2, front.top(), L["lw"] * k, dz))
+                qp.setPen(QtCore.Qt.NoPen)
+                qp.setBrush(BAD if pins_bad else muted)
+                for fr in front_holes:
+                    qp.drawRect(fr)
                 col = ACCENT if ht else fg
                 qp.setPen(self._pen(col, 2 if ht else 1))
                 xd = front.right() + 8
@@ -1590,7 +1614,37 @@ def make_dialog(params=None, update=False):
                     sp.setToolTip(tips[key])
                 self.stock.add_input(tag, sp)
             f.addRow(self.stock)
+            # Positionsloecher
+            self.ck_pins = QtWidgets.QCheckBox(translate("VInlay", "Mill two positioning holes (for aligning when gluing, e.g. with dowels)"))
+            self.ck_pins.setToolTip(translate("VInlay", "Two holes diagonally outside the logo corners, on the base board and mirrored on the plug board. On the plug board they lie in the milled-down saw zone: saw off the clamping margin outside the holes."))
+            self.ck_pins.toggled.connect(self._pins_toggled)
+            f.addRow(self.ck_pins)
+            self.cb_pins = QtWidgets.QComboBox()
+            self.cb_pins.addItem(translate("VInlay", "Diagonal: front left + back right"), "fl_br")
+            self.cb_pins.addItem(translate("VInlay", "Diagonal: front right + back left"), "fr_bl")
+            self.cb_pins.setToolTip(translate("VInlay", "Seen on the base board. On the plug board the holes are mirrored."))
+            self.cb_pins.currentIndexChanged.connect(self.update_info)
+            sp_d = self._spin("pin_d", 1, 30, 1, 0.5, "mm")
+            sp_d.setToolTip(translate("VInlay", "Hole diameter. Must not be smaller than the end mill for clearing; equal = plunged, larger = helix."))
+            sp_t = self._spin("pin_depth", 0.5, 50, 1, 0.5, "mm")
+            sp_t.setToolTip(translate("VInlay", "Depth in each board. On the plug board measured from the milled-down floor. Dowel length = 2 x depth + surface gap."))
+            sp_o = self._spin("pin_offset", 0, 100, 1, 0.5, "mm", translate("VInlay", "auto"))
+            sp_o.setToolTip(translate("VInlay", "Centre of the hole from the corner of the logo, in X and in Y. Auto = middle of the saw zone."))
+            g = QtWidgets.QGridLayout()
+            g.addWidget(QtWidgets.QLabel(translate("VInlay", "Position")), 0, 0)
+            g.addWidget(self.cb_pins, 0, 1, 1, 5)
+            for col, (lab, sp) in enumerate(((translate("VInlay", "Diameter"), sp_d), (translate("VInlay", "Depth"), sp_t),
+                                             (translate("VInlay", "Distance from logo corner"), sp_o))):
+                g.addWidget(QtWidgets.QLabel(lab), 1, 2 * col)
+                g.addWidget(sp, 1, 2 * col + 1)
+            self.pin_box = QtWidgets.QWidget()
+            self.pin_box.setLayout(g)
+            f.addRow(self.pin_box)
             return w
+
+        def _pins_toggled(self, on):
+            self.pin_box.setEnabled(on)
+            self.update_info()
 
         def _export_toggled(self, on):
             self.row_out.setEnabled(on)
@@ -1703,6 +1757,9 @@ def make_dialog(params=None, update=False):
             p["check"] = self.ck_c.isChecked()
             if hasattr(self, "cb_origin"):
                 p["origin"] = self.cb_origin.currentData() or "center"
+            if hasattr(self, "ck_pins"):
+                p["pins"] = self.ck_pins.isChecked()
+                p["pin_layout"] = self.cb_pins.currentData() or "fl_br"
             return p
 
         def set_values(self, p):
@@ -1740,6 +1797,10 @@ def make_dialog(params=None, update=False):
             self.ck_c.setChecked(bool(p["check"]))
             if hasattr(self, "cb_origin"):
                 self.cb_origin.setCurrentIndex(max(0, self.cb_origin.findData(p.get("origin", "center"))))
+            if hasattr(self, "ck_pins"):
+                self.ck_pins.setChecked(bool(p.get("pins", False)))
+                self.cb_pins.setCurrentIndex(max(0, self.cb_pins.findData(p.get("pin_layout", "fl_br"))))
+                self.pin_box.setEnabled(bool(p.get("pins", False)))
             self.ed_name.setText(p.get("name", "Inlay"))
             self.ck_x.setChecked(bool(p.get("export", False)))
             self._export_toggled(bool(p.get("export", False)))
@@ -1770,7 +1831,8 @@ def make_dialog(params=None, update=False):
             try:
                 p = self.values()
                 d = derive(p)
-                self.info.setText(short_info(p, d))
+                probs = pin_problems(p, d)
+                self.info.setText(short_info(p, d) + ("\n" + translate("VInlay", "Positioning holes: ") + " ".join(probs) if probs else ""))
                 if hasattr(self, "lb_result"):
                     orig = self._orig()
                     self.lb_result.setText(f"= {p['width']:.1f} x {orig[1] * p['width'] / orig[0]:.1f} mm"
@@ -1793,7 +1855,7 @@ def make_dialog(params=None, update=False):
                     self.derived["h"].setText(f"{d['h']:.2f} mm")
                     self.derived["o"].setText(f"{d['offset']:.3f} mm")
                 self._sync_mirrors()
-                self.btn_ok.setEnabled(True)
+                self.btn_ok.setEnabled(not probs)
             except Exception as e:
                 self.info.setText(translate("VInlay", "Error: {e}").format(e=e))
                 if hasattr(self, "sketch"):

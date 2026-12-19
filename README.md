@@ -49,6 +49,12 @@ and restart FreeCAD.
 4. Two jobs appear under the inlay object. Check them in the simulator, then create the G-code with
    **Post Process** as usual.
 
+**Positioning holes:** on the output tab you can add two holes diagonally outside the logo corners
+(diameter, depth, which diagonal and distance from the logo corner are adjustable). They are milled
+with the clearing end mill into both boards, mirrored on the plug board, so dowels align the plug on
+the base board when gluing. On the plug board they lie in the milled-down saw zone: saw off the
+clamping margin outside the holes.
+
 **Machine (FreeCAD 26.x):** if you have set up a machine in the CAM machine settings, choose it on
 the output tab. The jobs then use its post processor, the rapid speeds of the tool controllers come
 from its axis speeds (for realistic cycle times), and feeds above the axis limits are reduced.

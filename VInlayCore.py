@@ -96,6 +96,11 @@ DEFAULTS = dict(
     make_female=True,
     make_male=True,
     check=True,
+    pins=False,                # zwei Positionsloecher zum Ausrichten beim Verleimen
+    pin_layout="fl_br",        # diagonal: "fl_br" = vorne links + hinten rechts, "fr_bl" = vorne rechts + hinten links
+    pin_d=6.0,                 # Lochdurchmesser
+    pin_depth=5.0,             # Lochtiefe in jedem Brett (Stempel: ab dem abgefraesten Boden)
+    pin_offset=0.0,            # Lochmitte von der Logo-Ecke aus, in X und in Y; 0 = Mitte der Saegezone
 )
 
 
@@ -666,6 +671,108 @@ def _faces(g, z):
     return out
 
 
+PIN_CLEAR = 1.0  # Mindestabstand Lochrand - Logo-Ecke / Saegezonenrand / Brettkante / Brettunterseite
+
+
+def pin_offset(p):
+    """Abstand der Lochmitte von der Logo-Ecke (in X und in Y)."""
+    return p["pin_offset"] if p.get("pin_offset", 0) > 0 else p["male_margin"] / 2
+
+
+def pin_positions(p, bounds):
+    """Lochmitten auf dem Grundholz in Logo-Koordinaten (Mitte = 0/0), diagonal ausserhalb der Logo-Ecken.
+    Der Stempel liegt beim Verleimen umgedreht darauf: dort sitzen die Loecher bei (-x, y)."""
+    x0, y0, x1, y1 = bounds
+    a = pin_offset(p)
+    if p.get("pin_layout") == "fr_bl":
+        return [(x1 + a, y0 - a), (x0 - a, y1 + a)]
+    return [(x0 - a, y0 - a), (x1 + a, y1 + a)]
+
+
+def pin_problems(p, d):
+    """Gruende, warum die Positionsloecher so nicht gehen (leere Liste = in Ordnung)."""
+    if not p.get("pins"):
+        return []
+    r, a, c = p["pin_d"] / 2, pin_offset(p), PIN_CLEAR
+    out = []
+    amin = (r + c) / math.sqrt(2)
+    if a < amin - 1e-9:
+        out.append(translate("VInlay", "The positioning holes are too close to the logo: distance at least {v:.1f} mm.").format(v=amin))
+    if p["make_male"] and a + r + c > p["male_margin"] + 1e-9:
+        out.append(translate("VInlay", "The positioning holes do not fit into the saw zone of the plug board: saw zone at least {v:.1f} mm, or smaller holes / smaller distance.").format(
+            v=(2 * (r + c) if p.get("pin_offset", 0) <= 0 else a + r + c)))
+    if p["make_female"] and a + r + c > p["female_board_margin"] + 1e-9:
+        out.append(translate("VInlay", "The positioning holes do not fit on the base board: margin at least {v:.1f} mm.").format(v=a + r + c))
+    if p["make_female"] and p["pin_depth"] + c > p["female_board_thickness"] + 1e-9:
+        out.append(translate("VInlay", "The positioning holes are too deep for the base board: at most {v:.1f} mm.").format(v=p["female_board_thickness"] - c))
+    if p["make_male"] and d["h"] + p["pin_depth"] + c > p["male_board_thickness"] + 1e-9:
+        out.append(translate("VInlay", "The positioning holes are too deep for the plug board: at most {v:.1f} mm.").format(v=p["male_board_thickness"] - d["h"] - c))
+    if not p["use_clear"]:
+        out.append(translate("VInlay", "The positioning holes are milled with the end mill for clearing: switch clearing on."))
+    else:
+        for kind, on in (("Tasche", p["make_female"]), ("Stempel", p["make_male"])):
+            td = side_params(p, kind)["clear_d"]
+            if on and p["pin_d"] < td - 1e-6:
+                out.append(translate("VInlay", "The positioning holes ({h:g} mm) are smaller than the end mill of the {kind} job ({t:g} mm).").format(h=p["pin_d"], kind=kind_label(kind), t=td))
+    return out
+
+
+def _pin_gcode(pts, z_top, z_bottom, hole_d, tool_d, feed, plunge, safe):
+    """G-Code fuer die Positionsloecher (Vorschuebe in mm/s wie in FreeCAD-Bahnen).
+    Loch groesser als der Fraeser: Helix mit Halbkreisen, unten ein flacher Umlauf.
+    Loch = Fraeserdurchmesser: Eintauchen mit Entspanen."""
+    f = lambda v: f"{v:.4f}".rstrip("0").rstrip(".")
+    R = (hole_d - tool_d) / 2
+    fh = max(plunge, feed * 0.5)
+    out = []
+    for x, y in pts:
+        out += [f"G0 Z{f(safe)}", f"G0 X{f(x + max(R, 0))} Y{f(y)}", f"G0 Z{f(z_top + 1)}"]
+        if R < 0.01:
+            q = max(0.5, min(2.0, tool_d / 2))
+            z = z_top
+            while z > z_bottom + 1e-6:
+                z = max(z_bottom, z - q)
+                out.append(f"G1 Z{f(z)} F{f(plunge)}")
+                out.append(f"G0 Z{f(z_top + 1)}")
+                if z > z_bottom + 1e-6:
+                    out.append(f"G0 Z{f(z + 0.5)}")
+        else:
+            pitch = 1.0 if R >= 0.5 else 0.5
+            n = max(1, int(math.ceil((z_top - z_bottom) / pitch - 1e-9)))
+            dz = (z_top - z_bottom) / n / 2
+            out.append(f"G1 Z{f(z_top)} F{f(plunge)}")
+            z = z_top
+            for _ in range(n):
+                z -= dz
+                out.append(f"G3 X{f(x - R)} Y{f(y)} Z{f(z)} I{f(-R)} J0 F{f(fh)}")
+                z -= dz
+                out.append(f"G3 X{f(x + R)} Y{f(y)} Z{f(z)} I{f(R)} J0 F{f(fh)}")
+            out.append(f"G3 X{f(x - R)} Y{f(y)} I{f(-R)} J0 F{f(fh)}")
+            out.append(f"G3 X{f(x + R)} Y{f(y)} I{f(R)} J0 F{f(fh)}")
+            out.append(f"G1 X{f(x)} Y{f(y)} F{f(fh)}")
+        out.append(f"G0 Z{f(safe)}")
+    return out
+
+
+def _new_custom(job, name, tc):
+    """Benutzerdefinierte Operation (eigener G-Code) anlegen, ohne dass FreeCAD nach dem Werkzeug fragt."""
+    import Path.Op.Custom as OP
+    others = [t for t in job.Tools.Group if t is not tc]
+    for t in others:
+        job.Tools.removeObject(t)
+    try:
+        op = OP.Create(name, parentJob=job)
+    finally:
+        for t in others:
+            job.Tools.addObject(t)
+    op.ToolController = tc
+    if hasattr(op, "Source"):
+        op.Source = "Text"
+    if hasattr(op, "PostProcessOutput"):
+        op.PostProcessOutput = True
+    return op
+
+
 def _board(region, outline, margin, thickness, depth):
     x0, y0, x1, y1 = outline.bounds
     sx, sy = x1 - x0 + 2 * margin, y1 - y0 + 2 * margin
@@ -1042,7 +1149,14 @@ def attach_gui(job):
         for op in job.Operations.Group:
             if op.ViewObject and op.ViewObject.Proxy is None:
                 vis = op.ViewObject.Visibility
-                op.ViewObject.Proxy = OB.ViewProvider(op.ViewObject, PS.Command.res)
+                res = PS.Command.res
+                if _role(op) == "pins":
+                    try:
+                        import Path.Op.Gui.Custom as CU
+                        res = CU.Command.res
+                    except Exception:
+                        pass
+                op.ViewObject.Proxy = OB.ViewProvider(op.ViewObject, res)
                 op.ViewObject.Visibility = vis
     except Exception as e:
         log(translate("VInlay", "Operation display: {e}").format(e=e))
@@ -1081,7 +1195,7 @@ def _job_model(job):
     return clone, src
 
 
-def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w_eff, stock):
+def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w_eff, stock, pins=()):
     p, old = side_params(p, kind), side_params(old, kind)
     """Job anlegen oder aktualisieren. Rueckgabe: (job, [(tc, op, is_v)])."""
     import Path.Main.Job as PJ
@@ -1179,6 +1293,25 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     elif op_v is not None:
         op_v.Active = False
 
+    # Positionsloecher (mit dem Ausraeumfraeser, nach dem Ausraeumen)
+    op_p = ops.get("pins")
+    if pins and tc_c is not None:
+        if op_p is None:
+            op_p = _new_custom(job, "VInlay_Positionsloecher", tc_c)
+            _tag(op_p, "pins")
+        op_p.Active = True
+        op_p.ToolController = tc_c
+        op_p.Label = translate("VInlay", "{kind} positioning holes").format(kind=kind_label(kind))
+    elif op_p is not None:
+        op_p.Active = False
+        op_p = None
+    # Reihenfolge: Ausraeumen, Positionsloecher (gleicher Fraeser, kein zusaetzlicher Wechsel), V-Bit
+    rank = {"clear": 0, "pins": 1, "vbit": 2}
+    grp = list(job.Operations.Group)
+    want = sorted(grp, key=lambda o: rank.get(_role(o), 3))
+    if want != grp:
+        job.Operations.Group = want
+
     for t in default:
         _remove_tc(doc, job, t)
     if new_job:
@@ -1188,6 +1321,15 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     if job not in setup.Group:
         setup.addObject(job)
     _set_origin(job, board, p, old, new_job)
+    if op_p is not None:
+        # Koordinaten mit dem Nullpunkt des Modells; Stempel: ab Brettoberflaeche (darueber ist schon abgefraest)
+        plc = clone.Placement
+        pts = [(v.x, v.y) for v in (plc.multVec(App.Vector(x, y, 0)) for x, y in pins)]
+        z0 = plc.Base.z
+        bottom = z0 - p["pin_depth"] - (0.0 if kind == "Tasche" else d["h"])
+        op_p.Gcode = _pin_gcode(pts, z0, bottom, p["pin_d"], _tool_dia(tc_c), tc_c.HorizFeed.Value,
+                                tc_c.VertFeed.Value, z0 + 5.0)
+        pairs.append((tc_c, op_p, None))
     attach_gui(job)
     return job, pairs
 
@@ -1291,11 +1433,13 @@ def _export_machine(job, pairs, outdir, prefix):
         ext = pp.get_file_extension() or "nc"
     except Exception:
         ext = "nc"
-    names = {re.sub(r"\W", "_", tc.Label): op.Label for tc, op, _ in pairs}
     files = []
     for i, (sec, gcode) in enumerate(data):
-        label = next((v for k, v in names.items() if k and k in sec), sec or str(i + 1))
+        labels = [op.Label for _tc, op, _ in pairs if f"({op.Label})" in gcode]
+        label = "-".join(labels) if labels else (sec or str(i + 1))
         fn = os.path.join(outdir, f"{prefix}{label}.{ext}".replace(" ", "_"))
+        if fn in files:
+            fn = fn[:-len(ext) - 1] + f"_{i + 1}.{ext}"
         with open(fn, "w", encoding="utf-8") as f:
             f.write(gcode)
         files.append(fn)
@@ -1409,6 +1553,10 @@ def create_or_update(p, setup=None, doc=None):
         ceh = (lib.get(p["vbit_id"]) or {}).get("CuttingEdgeHeight")
         if ceh and ceh < max(p["depth"], d["h"]) - 1e-6:
             warn.append(translate("VInlay", "The cutting edge height of the V-bit ({ceh:.2f} mm) is smaller than the cutting depth ({dep:.2f} mm).").format(ceh=ceh, dep=max(p['depth'], d['h'])))
+    probs = pin_problems(p, d)
+    if probs:
+        raise ValueError("\n".join(probs))
+    pins = pin_positions(p, S.bounds) if p["pins"] else []
     reg = build_regions(S, p, d)
     cut, fill = detail_changes(S, p, d)
     if cut:
@@ -1440,22 +1588,22 @@ def create_or_update(p, setup=None, doc=None):
     if p["make_female"]:
         wanted.append(("Tasche", _board(reg["female"], reg["female"], p["female_board_margin"],
                                         p["female_board_thickness"], p["depth"]),
-                       reg["female_v"], p["depth"], d["wD"], d["stock_f"]))
+                       reg["female_v"], p["depth"], d["wD"], d["stock_f"], pins))
     if p["make_male"]:
         wanted.append(("Stempel", _board(reg["male"], reg["rect"], p["male_board_margin"],
                                          p["male_board_thickness"], d["h"]),
-                       reg["male_v"], d["h"], d["wH"], d["stock_m"]))
+                       reg["male_v"], d["h"], d["wH"], d["stock_m"], [(-x, y) for x, y in pins]))
     # nicht mehr gewuenschte Jobs entfernen
-    kinds = {k for k, *_ in wanted}
+    kinds = {w[0] for w in wanted}
     for j in list(setup.Jobs):
         if j and j.Document and getattr(j, ROLE, "")[4:] not in kinds:
             clone, src = _job_model(j)
             delete_job(doc, j)
             if src is not None and src.Document:
                 doc.removeObject(src.Name)
-    for kind, board, vreg, depth, w_eff, stock in wanted:
+    for kind, board, vreg, depth, w_eff, stock, pk in wanted:
         log(f"{kind_label(kind)}: Job ...")
-        job, pairs = _build_job(doc, setup, geo, p, d, old, kind, board, vreg, depth, w_eff, stock)
+        job, pairs = _build_job(doc, setup, geo, p, d, old, kind, board, vreg, depth, w_eff, stock, pk)
         jobs.append((kind, job, pairs))
     setup.Jobs = [j for _, j, _ in jobs]
     for kind, job, pairs in jobs:
@@ -1473,7 +1621,7 @@ def create_or_update(p, setup=None, doc=None):
         if p["check"]:
             log(translate("VInlay", "Checking {job} ...").format(job=job.Label))
             report += [f"{job.Label}:"] + check_job("Grundholz" if kind == "Tasche" else "Stempel",
-                                                     pairs, reg, p, d, plc)
+                                                     [q for q in pairs if _role(q[1]) != "pins"], reg, p, d, plc)
         if p["export"]:
             outdir = p["outdir"] or (os.path.dirname(p["svg_path"]) if p["source"] == "svg" else
                                      (os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")))
