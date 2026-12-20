@@ -682,7 +682,7 @@ def _stock_sketch_class():
                 qp.setPen(muted)
                 qp.drawText(QtCore.QPointF(10, r["y0"] + 32),
                             translate("VInlay", "Margin = wood around the logo, the logo is cut as a pocket") if clear_m is None else
-                            translate("VInlay", "light = saw zone (milled down), dash-dot = saw off the clamping margin here"))
+                            translate("VInlay", "grid = saw zone (milled down), dash-dot = saw line"))
                 # Draufsicht
                 qp.setPen(self._pen(ACCENT if hm else line, 2 if hm else 1.2))
                 qp.setBrush(fill)
@@ -692,6 +692,28 @@ def _stock_sketch_class():
                     qp.setPen(self._pen(line, 1))
                     qp.setBrush(recess)
                     qp.drawRect(QtCore.QRectF(cx - cw * k / 2, cy - ch * k / 2, cw * k, ch * k))
+                    # Raster nur in der Saegezone: Ring zwischen Logo-Rechteck und Rand der abgefraesten Flaeche
+                    sdist = (pin_offset(p) + p["pin_d"] / 2 + clear_m) / 2 if pins else clear_m / 2
+                    saw = QtCore.QRectF(cx - cw * k / 2, cy - ch * k / 2, cw * k, ch * k)
+                    ring = QtGui.QPainterPath()
+                    ring.setFillRule(QtCore.Qt.OddEvenFill)
+                    ring.addRect(saw)
+                    ring.addRect(QtCore.QRectF(cx - L["lw"] * k / 2, cy - L["lh"] * k / 2, L["lw"] * k, L["lh"] * k))
+                    qp.save()
+                    qp.setClipPath(ring)
+                    gc = QtGui.QColor(line)
+                    gc.setAlpha(110)
+                    qp.setPen(self._pen(gc, 0.7))
+                    step = 5.0
+                    xx = saw.left() + step / 2
+                    while xx < saw.right():
+                        qp.drawLine(QtCore.QPointF(xx, saw.top()), QtCore.QPointF(xx, saw.bottom()))
+                        xx += step
+                    yy = saw.top() + step / 2
+                    while yy < saw.bottom():
+                        qp.drawLine(QtCore.QPointF(saw.left(), yy), QtCore.QPointF(saw.right(), yy))
+                        yy += step
+                    qp.restore()
                     qp.setBrush(fill)
                 else:
                     qp.setBrush(recess)
@@ -700,7 +722,6 @@ def _stock_sketch_class():
                 if clear_m is not None:
                     hs = self.focus == "sz"
                     # Saegelinie: Mitte der Saegezone, mit Positionsloechern zwischen Loch und Zonenrand
-                    sdist = (pin_offset(p) + p["pin_d"] / 2 + clear_m) / 2 if pins else clear_m / 2
                     sw, sh = L["lw"] + 2 * sdist, L["lh"] + 2 * sdist
                     qp.setBrush(QtCore.Qt.NoBrush)
                     qp.setPen(self._pen(fg, 1, QtCore.Qt.DashDotLine))
