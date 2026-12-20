@@ -49,10 +49,10 @@ and restart FreeCAD.
 4. Two jobs appear under the inlay object. Check them in the simulator, then create the G-code with
    **Post Process** as usual.
 
-**Positioning holes:** on the output tab you can add two holes diagonally outside the logo corners
+**Positioning holes:** on the tab "Boards and holes" you can add two holes diagonally outside the logo corners
 (diameter, depth, which diagonal and distance from the logo corner are adjustable). They are milled
-with the clearing end mill into both boards, mirrored on the plug board, so dowels align the plug on
-the base board when gluing. On the plug board they lie in the milled-down saw zone: saw off the
+with the clearing end mill into both boards, mirrored on the plug board, so dowels (or two drill bits of
+the hole diameter, shank first) align the plug on the base board when gluing. Remove drill bits before planing. On the plug board they lie in the milled-down saw zone: saw off the
 clamping margin outside the holes.
 
 **Machine (FreeCAD 26.x):** if you have set up a machine in the CAM machine settings, choose it on

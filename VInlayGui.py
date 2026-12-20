@@ -1034,6 +1034,7 @@ def make_dialog(params=None, update=False):
             right.addLayout(panel, 1)
             tabs.addTab(self._tab_inlay(), translate("VInlay", "Logo and inlay"))
             tabs.addTab(self._tab_tools(), translate("VInlay", "Tools"))
+            tabs.addTab(self._tab_boards(), translate("VInlay", "Boards and holes"))
             tabs.addTab(self._tab_out(), translate("VInlay", "Output"))
             self.info = QtWidgets.QLabel()
             self.info.setWordWrap(True)
@@ -1592,6 +1593,12 @@ def make_dialog(params=None, update=False):
             self.ed_prefix = QtWidgets.QLineEdit()
             self.ed_prefix.setPlaceholderText(translate("VInlay", "Name of the job"))
             f.addRow(translate("VInlay", "File name prefix"), self.ed_prefix)
+            return w
+
+        def _tab_boards(self):
+            """Zuschnitt der Bretter, Nullpunkt, Saegezone und Positionsloecher."""
+            w = QtWidgets.QWidget()
+            f = QtWidgets.QFormLayout(w)
             self.cb_origin = QtWidgets.QComboBox()
             self.cb_origin.addItem(translate("VInlay", "Board center (= center of the logo)"), "center")
             self.cb_origin.addItem(translate("VInlay", "Front left corner"), "corner")
@@ -1615,7 +1622,8 @@ def make_dialog(params=None, update=False):
                 self.stock.add_input(tag, sp)
             f.addRow(self.stock)
             # Positionsloecher
-            self.ck_pins = QtWidgets.QCheckBox(translate("VInlay", "Mill two positioning holes (for aligning when gluing, e.g. with dowels)"))
+            f.addRow(QtWidgets.QLabel(translate("VInlay", "<b>Positioning holes</b>")))
+            self.ck_pins = QtWidgets.QCheckBox(translate("VInlay", "Mill two positioning holes (for aligning when gluing, e.g. with dowels or drill bits)"))
             self.ck_pins.setToolTip(translate("VInlay", "Two holes diagonally outside the logo corners, on the base board and mirrored on the plug board. On the plug board they lie in the milled-down saw zone: saw off the clamping margin outside the holes."))
             self.ck_pins.toggled.connect(self._pins_toggled)
             f.addRow(self.ck_pins)
@@ -1637,6 +1645,10 @@ def make_dialog(params=None, update=False):
                                              (translate("VInlay", "Distance from logo corner"), sp_o))):
                 g.addWidget(QtWidgets.QLabel(lab), 1, 2 * col)
                 g.addWidget(sp, 1, 2 * col + 1)
+            tip = QtWidgets.QLabel(translate("VInlay", "Tip: instead of dowels you can put two drill bits with the hole diameter, shank first, into the holes of the base board as guide pins. Pull them out before planing."))
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color: gray;")
+            g.addWidget(tip, 2, 0, 1, 6)
             self.pin_box = QtWidgets.QWidget()
             self.pin_box.setLayout(g)
             f.addRow(self.pin_box)

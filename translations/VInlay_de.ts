@@ -88,13 +88,13 @@
     <name>VInlay</name>
     <message>
         <location filename="../VInlayCore.py" line="56"/>
-        <location filename="../VInlayGui.py" line="1384"/>
+        <location filename="../VInlayGui.py" line="1385"/>
         <source>Pocket</source>
         <translation>Tasche</translation>
     </message>
     <message>
         <location filename="../VInlayCore.py" line="56"/>
-        <location filename="../VInlayGui.py" line="1384"/>
+        <location filename="../VInlayGui.py" line="1385"/>
         <source>Plug</source>
         <translation>Stempel</translation>
     </message>
@@ -486,7 +486,7 @@ V-Bit-Bahnabstand: {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translat
     </message>
     <message>
         <location filename="../VInlayGui.py" line="972"/>
-        <location filename="../VInlayGui.py" line="1389"/>
+        <location filename="../VInlayGui.py" line="1390"/>
         <source>V-bit only</source>
         <translation>Nur V-Bit</translation>
     </message>
@@ -530,572 +530,587 @@ V-Bit-Bahnabstand {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translati
         <translation>Werkzeuge</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1037"/>
+        <location filename="../VInlayGui.py" line="1038"/>
         <source>Output</source>
         <translation>Ausgabe</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1042"/>
+        <location filename="../VInlayGui.py" line="1043"/>
         <source>Update</source>
         <translation>Aktualisieren</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1042"/>
+        <location filename="../VInlayGui.py" line="1043"/>
         <source>Create</source>
         <translation>Erstellen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1043"/>
+        <location filename="../VInlayGui.py" line="1044"/>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1044"/>
+        <location filename="../VInlayGui.py" line="1045"/>
         <source>Defaults</source>
         <translation>Standardwerte</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1060"/>
+        <location filename="../VInlayGui.py" line="1061"/>
         <source>g  glue gap</source>
         <translation>g  Leimspalt</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1061"/>
+        <location filename="../VInlayGui.py" line="1062"/>
         <source>Fit adjustment</source>
         <translation>Passungskorrektur</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1062"/>
+        <location filename="../VInlayGui.py" line="1063"/>
         <source>α  V-bit angle</source>
         <translation>α  V-Bit-Winkel</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1063"/>
+        <location filename="../VInlayGui.py" line="1064"/>
         <source>V-bit tip</source>
         <translation>V-Bit-Spitze</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1065"/>
+        <location filename="../VInlayGui.py" line="1066"/>
         <source>Glue gap: distance plug tip - pocket floor</source>
         <translation>Leimspalt: Abstand Stempelspitze – Taschenboden</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1066"/>
+        <location filename="../VInlayGui.py" line="1067"/>
         <source>Surface gap: distance plug board - base board</source>
         <translation>Oberflächenspalt: Abstand Stempelbrett – Grundholz</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1067"/>
+        <location filename="../VInlayGui.py" line="1068"/>
         <source>Depth of the pocket in the base board</source>
         <translation>Tiefe der Tasche im Grundholz</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1068"/>
+        <location filename="../VInlayGui.py" line="1069"/>
         <source>+ = plug smaller all round (looser), - = tighter</source>
         <translation>+ = Stempel rundum kleiner (lockerer), – = strenger</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1069"/>
+        <location filename="../VInlayGui.py" line="1070"/>
         <source>Tip angle of the V-bit (also in the Tools tab)</source>
         <translation>Spitzenwinkel des V-Bits (auch im Reiter Werkzeuge)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1070"/>
+        <location filename="../VInlayGui.py" line="1071"/>
         <source>Width of the V-bit tip (also in the Tools tab)</source>
         <translation>Breite der V-Bit-Spitze (auch im Reiter Werkzeuge)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1095"/>
+        <location filename="../VInlayGui.py" line="1096"/>
         <source>&lt;b&gt;Calculated&lt;/b&gt;</source>
         <translation>&lt;b&gt;Berechnet&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1101"/>
+        <location filename="../VInlayGui.py" line="1102"/>
         <source>Insertion depth = D - g</source>
         <translation>Eintauchtiefe = D – g</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1101"/>
+        <location filename="../VInlayGui.py" line="1102"/>
         <source>Plug height = t + s</source>
         <translation>Stempelhöhe = t + s</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1101"/>
+        <location filename="../VInlayGui.py" line="1102"/>
         <source>Plug smaller per side</source>
         <translation>Stempel kleiner je Seite</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1202"/>
+        <location filename="../VInlayGui.py" line="1203"/>
         <source>SVG file</source>
         <translation>SVG-Datei</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1203"/>
+        <location filename="../VInlayGui.py" line="1204"/>
         <source>Selected objects</source>
         <translation>Ausgewählte Objekte</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1207"/>
+        <location filename="../VInlayGui.py" line="1208"/>
         <source>Source</source>
         <translation>Quelle</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1218"/>
+        <location filename="../VInlayGui.py" line="1219"/>
         <source>Size of the logo in percent of the original size in the SVG file. On the right you see how large the logo becomes.</source>
         <translation>Grösse des Logos in Prozent der Originalgrösse aus der SVG-Datei. Rechts siehst du, wie gross das Logo damit wird.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1223"/>
+        <location filename="../VInlayGui.py" line="1224"/>
         <source>Logo size</source>
         <translation>Grösse des Logos</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1225"/>
+        <location filename="../VInlayGui.py" line="1226"/>
         <source>as V-bit</source>
         <translation>wie V-Bit</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1226"/>
+        <location filename="../VInlayGui.py" line="1227"/>
         <source>Rounding of all corners in the logo. It cannot be smaller than the V-bit allows (half the V-bit width at the surface). Larger values round the logo further: softer shapes, more robust fit, fewer fine details.</source>
         <translation>Rundung aller Ecken im Logo. Kleiner als durch den V-Bit vorgegeben geht nicht (halbe V-Bit-Breite an der Oberfläche). Grössere Werte runden das Logo zusätzlich ab: weichere Formen, robustere Passung, weniger feine Details.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1243"/>
+        <location filename="../VInlayGui.py" line="1244"/>
         <source>Custom values</source>
         <translation>Eigene Werte</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1248"/>
+        <location filename="../VInlayGui.py" line="1249"/>
         <source>Tool</source>
         <translation>Werkzeug</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1250"/>
+        <location filename="../VInlayGui.py" line="1251"/>
         <source>Tip angle</source>
         <translation>Spitzenwinkel</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1251"/>
+        <location filename="../VInlayGui.py" line="1252"/>
         <source>Tip width</source>
         <translation>Spitzenbreite</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1252"/>
+        <location filename="../VInlayGui.py" line="1253"/>
         <source>Shank diameter</source>
         <translation>Schaftdurchmesser</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1254"/>
-        <location filename="../VInlayGui.py" line="1636"/>
+        <location filename="../VInlayGui.py" line="1255"/>
+        <location filename="../VInlayGui.py" line="1644"/>
         <source>Diameter</source>
         <translation>Durchmesser</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1256"/>
+        <location filename="../VInlayGui.py" line="1257"/>
         <source>Number of cutting edges. Comes from the tool library if it is stored there.</source>
         <translation>Anzahl Schneiden. Wird aus der Werkzeugbibliothek übernommen, wenn sie dort hinterlegt ist.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1258"/>
+        <location filename="../VInlayGui.py" line="1259"/>
         <source>Flutes</source>
         <translation>Schneiden</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1261"/>
+        <location filename="../VInlayGui.py" line="1262"/>
         <source>Spindle speed</source>
         <translation>Drehzahl</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1259"/>
+        <location filename="../VInlayGui.py" line="1626"/>
+        <source>Mill two positioning holes (for aligning when gluing, e.g. with dowels or drill bits)</source>
+        <translation>Zwei Positionslöcher fräsen (zum Ausrichten beim Verleimen, z. B. mit Dübeln oder Bohrern)</translation>
+    </message>
+    <message>
+        <location filename="../VInlayGui.py" line="1260"/>
         <source>rpm</source>
         <translation>U/min</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1264"/>
+        <location filename="../VInlayGui.py" line="1037"/>
+        <source>Boards and holes</source>
+        <translation>Bretter und Löcher</translation>
+    </message>
+    <message>
+        <location filename="../VInlayGui.py" line="1265"/>
         <source>Feed rate</source>
         <translation>Vorschub</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1270"/>
+        <location filename="../VInlayGui.py" line="1271"/>
         <source>mm/tooth</source>
         <translation>mm/Zahn</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1271"/>
+        <location filename="../VInlayGui.py" line="1272"/>
         <source>Chip load = feed rate / (spindle speed x flutes). Entering a value sets the feed rate. Too small a chip load burns the wood and dulls the cutter, too large a chip load breaks it.</source>
         <translation>Zahnvorschub = Vorschub / (Drehzahl × Schneiden). Eine Eingabe setzt den Vorschub. Ein zu kleiner Zahnvorschub verbrennt das Holz und macht den Fräser stumpf, ein zu grosser bricht ihn.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1282"/>
+        <location filename="../VInlayGui.py" line="1283"/>
         <source>Chip load</source>
         <translation>Zahnvorschub</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1283"/>
+        <location filename="../VInlayGui.py" line="1284"/>
         <source>Plunge rate</source>
         <translation>Eintauchen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1284"/>
+        <location filename="../VInlayGui.py" line="1285"/>
         <source>Step down</source>
         <translation>Zustellung</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1285"/>
+        <location filename="../VInlayGui.py" line="1286"/>
         <source>Stepover</source>
         <translation>Bahnabstand</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1285"/>
+        <location filename="../VInlayGui.py" line="1286"/>
         <source>automatic</source>
         <translation>automatisch</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1323"/>
-        <location filename="../VInlayGui.py" line="1328"/>
+        <location filename="../VInlayGui.py" line="1324"/>
+        <location filename="../VInlayGui.py" line="1329"/>
         <source>from tool library</source>
         <translation>aus der Werkzeugbibliothek</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1326"/>
+        <location filename="../VInlayGui.py" line="1327"/>
         <source>usual in wood: {a:.2f}-{b:.2f}</source>
         <translation>üblich in Holz: {a:.2f}–{b:.2f}</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1330"/>
+        <location filename="../VInlayGui.py" line="1331"/>
         <source>(low: risk of burning)</source>
         <translation>(tief: Gefahr von Brandspuren)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1332"/>
+        <location filename="../VInlayGui.py" line="1333"/>
         <source>(high)</source>
         <translation>(hoch)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1340"/>
+        <location filename="../VInlayGui.py" line="1341"/>
         <source>V-bit (walls and remaining areas)</source>
         <translation>V-Bit (Wände und Restflächen)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1341"/>
+        <location filename="../VInlayGui.py" line="1342"/>
         <source>Also use a clearing tool</source>
         <translation>Zusätzlich einen Ausräumfräser verwenden</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1342"/>
+        <location filename="../VInlayGui.py" line="1343"/>
         <source>An end mill clears large areas quickly, the V-bit then only cuts the walls and the narrow spots.</source>
         <translation>Ein Schaftfräser räumt grosse Flächen schnell aus, der V-Bit fährt danach nur noch die Wände und die engen Stellen.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1349"/>
-        <location filename="../VInlayGui.py" line="1378"/>
+        <location filename="../VInlayGui.py" line="1350"/>
+        <location filename="../VInlayGui.py" line="1379"/>
         <source>Clearing tool (end mill)</source>
         <translation>Ausräumfräser (Schaftfräser)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1351"/>
+        <location filename="../VInlayGui.py" line="1352"/>
         <source>Same clearing tool for pocket and plug</source>
         <translation>Gleicher Ausräumfräser für Tasche und Stempel</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1352"/>
+        <location filename="../VInlayGui.py" line="1353"/>
         <source>Uncheck to use a different end mill for the plug, e.g. a larger one for the large area around the logo.</source>
         <translation>Abwählen, um für den Stempel einen anderen Schaftfräser zu verwenden, z.B. einen grösseren für die grosse Fläche um das Logo.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1356"/>
+        <location filename="../VInlayGui.py" line="1357"/>
         <source>Clearing tool for the plug (end mill)</source>
         <translation>Ausräumfräser für den Stempel (Schaftfräser)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1379"/>
+        <location filename="../VInlayGui.py" line="1380"/>
         <source>Clearing tool for the pocket (end mill)</source>
         <translation>Ausräumfräser für die Tasche (Schaftfräser)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1382"/>
+        <location filename="../VInlayGui.py" line="1383"/>
         <source>Estimated machining time (approx.)</source>
         <translation>Geschätzte Fräszeit (ca.)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1384"/>
+        <location filename="../VInlayGui.py" line="1385"/>
         <source>Total</source>
         <translation>Total</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1389"/>
+        <location filename="../VInlayGui.py" line="1390"/>
         <source>With end mill</source>
         <translation>Mit Schaftfräser</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1467"/>
+        <location filename="../VInlayGui.py" line="1468"/>
         <source>All details of the graphic can be cut with this V-bit.</source>
         <translation>Alle Details der Grafik lassen sich mit diesem V-Bit fräsen.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1471"/>
+        <location filename="../VInlayGui.py" line="1472"/>
         <source>{n} spot(s) are too fine for the V-bit and are cut away (red, {a:.1f} mm²).</source>
         <translation>{n} Stelle(n) sind zu fein für den V-Bit und werden weggeschnitten (rot, {a:.1f} mm²).</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1474"/>
+        <location filename="../VInlayGui.py" line="1475"/>
         <source>{n} gap(s) are narrower than the V-bit and are filled (blue, {a:.1f} mm²).</source>
         <translation>{n} Lücke(n) sind schmaler als der V-Bit und werden gefüllt (blau, {a:.1f} mm²).</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1478"/>
+        <location filename="../VInlayGui.py" line="1479"/>
         <source>Searching for the size without loss of detail ...</source>
         <translation>Suche die Grösse ohne Detailverlust ...</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1485"/>
+        <location filename="../VInlayGui.py" line="1486"/>
         <source>set the corner radius back to &quot;as V-bit&quot;</source>
         <translation>den Eckenradius wieder auf „wie V-Bit“ stellen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1490"/>
+        <location filename="../VInlayGui.py" line="1491"/>
         <source>make the logo at least {w:.0f} mm wide ({pct:.0f} %)</source>
         <translation>das Logo mindestens {w:.0f} mm breit machen ({pct:.0f} %)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1493"/>
+        <location filename="../VInlayGui.py" line="1494"/>
         <source>make the logo at least {w:.0f} mm wide</source>
         <translation>das Logo mindestens {w:.0f} mm breit machen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1495"/>
+        <location filename="../VInlayGui.py" line="1496"/>
         <source>use a V-bit of at most {a:.0f}° (same tip)</source>
         <translation>einen V-Bit mit höchstens {a:.0f}° verwenden (gleiche Spitze)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1497"/>
+        <location filename="../VInlayGui.py" line="1498"/>
         <source>Tip: to keep all details, {tips}.</source>
         <translation>Tipp: Damit keine Details verloren gehen, {tips}.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1498"/>
+        <location filename="../VInlayGui.py" line="1499"/>
         <source> or </source>
         <translation> oder </translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1500"/>
+        <location filename="../VInlayGui.py" line="1501"/>
         <source>Even at eight times the size details would be lost.</source>
         <translation>Auch bei achtfacher Grösse gingen noch Details verloren.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1526"/>
+        <location filename="../VInlayGui.py" line="1527"/>
         <source>No estimate possible: {e}</source>
         <translation>Keine Schätzung möglich: {e}</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1547"/>
+        <location filename="../VInlayGui.py" line="1548"/>
         <source>Load an SVG file first for the estimate. FreeCAD shows the exact time in the operations after creation (cycle time).</source>
         <translation>Für die Schätzung zuerst eine SVG-Datei laden. Die genaue Zeit zeigt FreeCAD nach dem Erstellen in den Operationen (Zykluszeit).</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1549"/>
+        <location filename="../VInlayGui.py" line="1550"/>
         <source>Estimated from area, stepover, step down and feed rate. FreeCAD shows the exact time in the operations after creation (cycle time).</source>
         <translation>Aus Fläche, Bahnabstand, Zustellung und Vorschub geschätzt. Die genaue Zeit zeigt FreeCAD nach dem Erstellen in den Operationen (Zykluszeit).</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1559"/>
+        <location filename="../VInlayGui.py" line="1560"/>
         <source>Name of the inlay</source>
         <translation>Name des Inlays</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1563"/>
+        <location filename="../VInlayGui.py" line="1564"/>
         <source>Post processor of the jobs</source>
         <translation>Postprozessor der Jobs</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1570"/>
+        <location filename="../VInlayGui.py" line="1571"/>
         <source>(none - use the post processor above)</source>
         <translation>(keine – Postprozessor oben verwenden)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1571"/>
+        <location filename="../VInlayGui.py" line="1572"/>
         <source>Machine from the CAM machine settings. It supplies the post processor and the rapid speeds and axis limits for feeds and cycle time.</source>
         <translation>Maschine aus den CAM-Maschineneinstellungen. Sie liefert den Postprozessor sowie Eilgang und Achsgrenzen für Vorschübe und Bearbeitungszeit.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1573"/>
+        <location filename="../VInlayGui.py" line="1574"/>
         <source>Machine</source>
         <translation>Maschine</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1574"/>
+        <location filename="../VInlayGui.py" line="1575"/>
         <source>Create job for the pocket (base board)</source>
         <translation>Job für die Tasche (Grundholz) anlegen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1575"/>
+        <location filename="../VInlayGui.py" line="1576"/>
         <source>Create job for the plug</source>
         <translation>Job für den Stempel anlegen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1576"/>
+        <location filename="../VInlayGui.py" line="1577"/>
         <source>Check toolpaths after computing</source>
         <translation>Fräswege nach dem Berechnen prüfen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1579"/>
+        <location filename="../VInlayGui.py" line="1580"/>
         <source>Also write G-code right away (one file per operation)</source>
         <translation>G-Code zusätzlich gleich schreiben (eine Datei pro Operation)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1583"/>
+        <location filename="../VInlayGui.py" line="1584"/>
         <source>Folder of the SVG file</source>
         <translation>Ordner der SVG-Datei</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1591"/>
-        <location filename="../VInlayGui.py" line="1705"/>
+        <location filename="../VInlayGui.py" line="1592"/>
+        <location filename="../VInlayGui.py" line="1717"/>
         <source>Output folder</source>
         <translation>Ausgabeordner</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1593"/>
+        <location filename="../VInlayGui.py" line="1594"/>
         <source>Name of the job</source>
         <translation>Name des Jobs</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1594"/>
+        <location filename="../VInlayGui.py" line="1595"/>
         <source>File name prefix</source>
         <translation>Dateiname-Präfix</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1596"/>
+        <location filename="../VInlayGui.py" line="1603"/>
         <source>Board center (= center of the logo)</source>
         <translation>Brettmitte (= Mitte des Logos)</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1597"/>
+        <location filename="../VInlayGui.py" line="1604"/>
         <source>Front left corner</source>
         <translation>Ecke vorne links</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1598"/>
+        <location filename="../VInlayGui.py" line="1605"/>
         <source>This is where you set X0/Y0 on the machine. Z0 is always the top surface of the board. Applies to both boards, marked with a cross in the sketch below.</source>
         <translation>Hier setzt du an der Fräse X0/Y0. Z0 ist immer die Oberfläche des Bretts. Gilt für beide Bretter, in der Skizze unten als Kreuz eingezeichnet.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1602"/>
+        <location filename="../VInlayGui.py" line="1609"/>
         <source>Z0 = top surface of the board</source>
         <translation>Z0 = Oberfläche des Bretts</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1603"/>
+        <location filename="../VInlayGui.py" line="1610"/>
         <source>Origin X/Y</source>
         <translation>Nullpunkt X/Y</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1604"/>
+        <location filename="../VInlayGui.py" line="1611"/>
         <source>&lt;b&gt;Stock&lt;/b&gt; (cut size of the boards, for model, stock and simulation):</source>
         <translation>&lt;b&gt;Rohteil&lt;/b&gt; (Zuschnitt der Bretter, für Modell, Rohteil und Simulation):</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1606"/>
+        <location filename="../VInlayGui.py" line="1613"/>
         <source>Wood around the logo on the base board.</source>
         <translation>Holz rund um das Logo beim Grundholz.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1607"/>
+        <location filename="../VInlayGui.py" line="1614"/>
         <source>Around the logo the plug board is milled down to plug height. In the middle of this zone you saw off the clamping margin before gluing. It must be wider than the saw blade plus some clearance.</source>
         <translation>Rund um das Logo wird das Stempelbrett auf Stempelhöhe abgefräst. In der Mitte dieser Zone sägst du den Spannrand ab, bevor du verleimst. Sie muss breiter sein als das Sägeblatt plus etwas Luft.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1608"/>
+        <location filename="../VInlayGui.py" line="1615"/>
         <source>Outer margin that stays for clamping on the machine. It is sawn off before gluing.</source>
         <translation>Aussen stehen bleibender Rand zum Festspannen auf der Fräse. Wird vor dem Verleimen abgesägt.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1618"/>
-        <source>Mill two positioning holes (for aligning when gluing, e.g. with dowels)</source>
-        <translation>Zwei Positionslöcher fräsen (zum Ausrichten beim Verleimen, z. B. mit Dübeln)</translation>
+        <location filename="../VInlayGui.py" line="1625"/>
+        <source>&lt;b&gt;Positioning holes&lt;/b&gt;</source>
+        <translation>&lt;b&gt;Positionslöcher&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1619"/>
+        <location filename="../VInlayGui.py" line="1627"/>
         <source>Two holes diagonally outside the logo corners, on the base board and mirrored on the plug board. On the plug board they lie in the milled-down saw zone: saw off the clamping margin outside the holes.</source>
         <translation>Zwei Löcher diagonal ausserhalb der Logo-Ecken, auf dem Grundholz und gespiegelt auf dem Stempelbrett. Auf dem Stempelbrett liegen sie in der abgefrästen Sägezone: den Spannrand ausserhalb der Löcher absägen.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1623"/>
+        <location filename="../VInlayGui.py" line="1631"/>
         <source>Diagonal: front left + back right</source>
         <translation>Diagonal: vorne links + hinten rechts</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1624"/>
+        <location filename="../VInlayGui.py" line="1632"/>
         <source>Diagonal: front right + back left</source>
         <translation>Diagonal: vorne rechts + hinten links</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1625"/>
+        <location filename="../VInlayGui.py" line="1633"/>
         <source>Seen on the base board. On the plug board the holes are mirrored.</source>
         <translation>Gesehen auf dem Grundholz. Auf dem Stempelbrett liegen die Löcher gespiegelt.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1628"/>
+        <location filename="../VInlayGui.py" line="1636"/>
         <source>Hole diameter. Must not be smaller than the end mill for clearing; equal = plunged, larger = helix.</source>
         <translation>Lochdurchmesser. Darf nicht kleiner sein als der Ausräumfräser; gleich gross = eingetaucht, grösser = Helix.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1630"/>
+        <location filename="../VInlayGui.py" line="1638"/>
         <source>Depth in each board. On the plug board measured from the milled-down floor. Dowel length = 2 x depth + surface gap.</source>
         <translation>Tiefe in jedem Brett. Beim Stempelbrett ab dem abgefrästen Boden gemessen. Dübellänge = 2 x Tiefe + Oberflächenspalt.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1631"/>
+        <location filename="../VInlayGui.py" line="1639"/>
         <source>auto</source>
         <translation>auto</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1632"/>
+        <location filename="../VInlayGui.py" line="1640"/>
         <source>Centre of the hole from the corner of the logo, in X and in Y. Auto = middle of the saw zone.</source>
         <translation>Lochmitte von der Logo-Ecke aus, in X und in Y. Auto = Mitte der Sägezone.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1634"/>
+        <location filename="../VInlayGui.py" line="1642"/>
         <source>Position</source>
         <translation>Lage</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1636"/>
+        <location filename="../VInlayGui.py" line="1644"/>
         <source>Depth</source>
         <translation>Tiefe</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1637"/>
+        <location filename="../VInlayGui.py" line="1645"/>
         <source>Distance from logo corner</source>
         <translation>Abstand zur Logo-Ecke</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1698"/>
+        <location filename="../VInlayGui.py" line="1648"/>
+        <source>Tip: instead of dowels you can put two drill bits with the hole diameter, shank first, into the holes of the base board as guide pins. Pull them out before planing.</source>
+        <translation>Tipp: Statt Dübeln kannst du zwei Bohrer mit dem Lochdurchmesser, Schaft voran, als Führungshilfe in die Löcher des Grundholzes stecken. Vor dem Hobeln herausziehen.</translation>
+    </message>
+    <message>
+        <location filename="../VInlayGui.py" line="1710"/>
         <source>Choose SVG</source>
         <translation>SVG wählen</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1718"/>
+        <location filename="../VInlayGui.py" line="1730"/>
         <source>Original size {w:.1f} x {h:.1f} mm</source>
         <translation>Originalgrösse {w:.1f} x {h:.1f} mm</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1721"/>
+        <location filename="../VInlayGui.py" line="1733"/>
         <source>SVG not readable: {e}</source>
         <translation>SVG nicht lesbar: {e}</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1835"/>
+        <location filename="../VInlayGui.py" line="1847"/>
         <source>Positioning holes: </source>
         <translation>Positionslöcher: </translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1860"/>
-        <location filename="../VInlayGui.py" line="1886"/>
+        <location filename="../VInlayGui.py" line="1872"/>
+        <location filename="../VInlayGui.py" line="1898"/>
         <source>Error: {e}</source>
         <translation>Fehler: {e}</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1891"/>
+        <location filename="../VInlayGui.py" line="1903"/>
         <source>Logo {w:.1f} x {h:.1f} mm, computed in {s:.0f} s
 
 </source>
@@ -1104,7 +1119,7 @@ V-Bit-Bahnabstand {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translati
 </translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1893"/>
+        <location filename="../VInlayGui.py" line="1905"/>
         <source>
 
 Notes:
@@ -1115,7 +1130,7 @@ Hinweise:
 </translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1895"/>
+        <location filename="../VInlayGui.py" line="1907"/>
         <source>
 
 You find the jobs in the tree under the inlay object. Origin, stock, tools and feed rates can be set there as usual - they are kept when updating. Create G-code as usual with Post Process.</source>
@@ -1124,7 +1139,7 @@ You find the jobs in the tree under the inlay object. Origin, stock, tools and f
 Die Jobs findest du im Baum unter dem Inlay-Objekt. Nullpunkt, Rohteil, Werkzeuge und Vorschübe kannst du dort wie gewohnt einstellen – sie bleiben beim Aktualisieren erhalten. G-Code wie gewohnt über Post Process erzeugen.</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1934"/>
+        <location filename="../VInlayGui.py" line="1946"/>
         <source>Edit V-Inlay ...</source>
         <translation>V-Inlay bearbeiten ...</translation>
     </message>
@@ -1132,12 +1147,12 @@ Die Jobs findest du im Baum unter dem Inlay-Objekt. Nullpunkt, Rohteil, Werkzeug
 <context>
     <name>VInlay_Create</name>
     <message>
-        <location filename="../VInlayGui.py" line="1969"/>
+        <location filename="../VInlayGui.py" line="1981"/>
         <source>V-Inlay ...</source>
         <translation>V-Inlay ...</translation>
     </message>
     <message>
-        <location filename="../VInlayGui.py" line="1970"/>
+        <location filename="../VInlayGui.py" line="1982"/>
         <source>V-carve inlay: creates an inlay object with one CAM job each for pocket and plug</source>
         <translation>V-Carve-Inlay: legt ein Inlay-Objekt mit je einem CAM-Job für Tasche und Stempel an</translation>
     </message>
