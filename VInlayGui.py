@@ -1255,10 +1255,14 @@ def _fit_assistant_class():
             bl.addLayout(left)
             right = QtWidgets.QVBoxLayout()
             self.lb_e1, self.lb_e2, self.lb_fx = QtWidgets.QLabel(), QtWidgets.QLabel(), QtWidgets.QLabel()
+            self.lb_warn = QtWidgets.QLabel()
+            self.lb_warn.setWordWrap(True)
+            self.lb_warn.setStyleSheet("color: #a33a00;")
             for lab in (self.lb_e1, self.lb_e2, self.lb_fx):
                 lab.setWordWrap(True)
                 lab.setMinimumHeight(lab.fontMetrics().lineSpacing() * 2)
                 right.addWidget(lab)
+            right.addWidget(self.lb_warn)
             bl.addLayout(right, 1)
             v.addWidget(box)
             v.addStretch(1)
@@ -1292,6 +1296,11 @@ def _fit_assistant_class():
                 e1 = translate("VInlay", "The plug becomes {v:.3f} mm smaller per side.").format(v=FIT_STEP)
                 e2 = translate("VInlay", "It sinks about {z:.2f} mm deeper.").format(z=FIT_STEP / T)
                 fx = translate("VInlay", "Calculation: previous + {st:.2f} (one step)").format(st=FIT_STEP)
+            warn = ""
+            if self.case == "loose" and self.sp_play.value() > 0.3:
+                warn = translate("VInlay", "Very large play: a wrong tip alone hardly explains this. Before milling a new plug, check the backlash of the axes, lost steps, and whether pocket and plug were milled with the same settings.")
+            self.lb_warn.setText(warn)
+            self.lb_warn.setVisible(bool(warn))
             self.new_fit = max(-1.0, min(1.0, fit))
             self.lb_fit.setText(mm(self.new_fit))
             self.lb_e1.setText(e1)
@@ -1540,6 +1549,8 @@ def make_dialog(params=None, update=False):
                 g.addWidget(val, r, 2)
                 self.derived[tag] = val
                 self.legend_rows.append((tag, lt, ln, val))
+                self.derived_text = getattr(self, "derived_text", {})
+                self.derived_text[tag] = ln
             return box
 
         def _mirror_changed(self, key, v):
@@ -2313,7 +2324,9 @@ def make_dialog(params=None, update=False):
                 if getattr(self, "derived", None):
                     self.derived["t"].setText(f"{d['t']:.2f} mm")
                     self.derived["h"].setText(f"{d['h']:.2f} mm")
-                    self.derived["o"].setText(f"{d['offset']:.3f} mm")
+                    self.derived["o"].setText(f"{abs(d['offset']):.3f} mm")
+                    self.derived_text["o"].setText(translate("VInlay", "Plug larger per side") if d["offset"] < 0
+                                                   else translate("VInlay", "Plug smaller per side"))
                 self._sync_mirrors()
                 self.btn_ok.setEnabled(not probs)
             except Exception as e:

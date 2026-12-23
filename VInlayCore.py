@@ -503,7 +503,10 @@ def derive(p):
 
 
 def summary_text(p, d):
-    return (translate("VInlay", "Insertion depth of the plug: {t:.2f} mm\nPlug smaller per side by: {o:.3f} mm\nPlug height (cutting depth plug): {h:.2f} mm\nV-bit width at the surface: base board {wd:.3f} mm, plug {wh:.3f} mm\nCorner radius: {r:.2f} mm\nV-bit stepover: {so:.0f} % (auto {sa} %), max. ridge {rg:.2f} mm").format(t=d['t'], o=d['offset'], h=d['h'], wd=d['wD'], wh=d['wH'], r=d['corner_r'], so=d['stepover_v'], sa=d['stepover_v_auto'], rg=max(d['ridge_f'], d['ridge_m'])))
+    return (translate("VInlay", "Insertion depth of the plug: {t:.2f} mm\n").format(t=d["t"]) +
+            (translate("VInlay", "Plug larger per side by: {o:.3f} mm\n") if d["offset"] < 0 else
+             translate("VInlay", "Plug smaller per side by: {o:.3f} mm\n")).format(o=abs(d["offset"])) +
+            translate("VInlay", "Plug height (cutting depth plug): {h:.2f} mm\nV-bit width at the surface: base board {wd:.3f} mm, plug {wh:.3f} mm\nCorner radius: {r:.2f} mm\nV-bit stepover: {so:.0f} % (auto {sa} %), max. ridge {rg:.2f} mm").format(t=d['t'], o=d['offset'], h=d['h'], wd=d['wD'], wh=d['wH'], r=d['corner_r'], so=d['stepover_v'], sa=d['stepover_v_auto'], rg=max(d['ridge_f'], d['ridge_m'])))
 
 
 def _open(g, r):
