@@ -55,6 +55,12 @@ with the clearing end mill into both boards, mirrored on the plug board, so dowe
 the hole diameter, shank first) align the plug on the base board when gluing. Remove drill bits before planing. On the plug board they lie in the milled-down saw zone: saw off the
 clamping margin outside the holes.
 
+**Fit too loose or too tight?** Next to the fit adjustment there is "Measure and correct ...". Choose
+how the plug sits (rim rests with play, sits with a gap at the rim, does not go in), enter what you
+measured, and the add-on computes the new fit adjustment; with "Only recompute the plug" the milled
+pocket job is kept. The second tab creates a test groove job; from the measured groove width the
+add-on computes the effective tip of the V-bit (including runout) and uses it for both boards.
+
 **Plug board:** the outer edge of the saw zone is sawn off anyway, so the end mill clears right up to
 it and the V-bit only works around the logo.
 

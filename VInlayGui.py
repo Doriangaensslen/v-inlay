@@ -12,7 +12,9 @@ import FreeCADGui as Gui
 
 from VInlayCore import (QT_TRANSLATE_NOOP, kind_label, translate, DEFAULTS, estimate_times, chipload, chipload_range,
                         detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
-                        library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems)
+                        library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems,
+                        effective, fit_from_play, fit_from_gap, tip_from_groove, make_groove_job,
+                        FIT_STEP, FIT_RESERVE, GROOVE_DEPTH, GROOVE_LEN)
 
 ICON = os.path.join(os.path.dirname(__file__), "icons", "VInlay.svg")
 
@@ -46,6 +48,7 @@ def _sketch_class():
             self.p, self.d, self.focus, self.G = None, None, None, None
             self.focus_tag = None
             self.inputs = {}
+            self.side = {}
 
         def set_values(self, p, d):
             self.p, self.d = p, d
@@ -171,6 +174,12 @@ def _sketch_class():
             self.inputs[tag] = (widget, label)
             widget.show()
 
+        def add_side(self, tag, widget):
+            """Zusaetzliches Bedienelement rechts neben dem Eingabefeld tag (z.B. ein Knopf)."""
+            widget.setParent(self)
+            self.side[tag] = widget
+            widget.show()
+
         def _place(self):
             if not self.G:
                 return
@@ -180,6 +189,11 @@ def _sketch_class():
                     x = min(max(2, x), self.width() - w.width() - 2)
                     y = min(max(2, y), self.height() - w.height() - 2)
                     w.move(int(x), int(y))
+                    b = self.side.get(tag)
+                    if b is not None:
+                        b.adjustSize()
+                        bx = min(x + w.width() + 6, self.width() - b.width() - 2)
+                        b.move(int(bx), int(y + (w.height() - b.height()) / 2))
 
         def resizeEvent(self, ev):
             self._compute()
@@ -998,6 +1012,392 @@ def _clear_sketch_class():
     return ClearSketch
 
 
+# =========================================================================
+# Passung messen und korrigieren (Assistent)
+# =========================================================================
+def _fit_assistant_class():
+    from PySide import QtCore, QtGui, QtWidgets
+
+    BLUE, RED = QtGui.QColor(31, 95, 191), QtGui.QColor(192, 57, 43)
+    BASE, BASE_L = QtGui.QColor(234, 220, 196), QtGui.QColor(138, 109, 69)
+    PLUG, PLUG_L = QtGui.QColor(201, 167, 122), QtGui.QColor(107, 79, 42)
+    P = QtCore.QPointF
+
+    def case_pixmap(case):
+        """Mini-Querschnitt: Grundholz mit Tasche, darauf der umgedrehte Stempel."""
+        pm = QtGui.QPixmap(300, 144)
+        pm.setDevicePixelRatio(2.0)
+        pm.fill(QtCore.Qt.transparent)
+        qp = QtGui.QPainter(pm)
+        qp.setRenderHint(QtGui.QPainter.Antialiasing)
+
+        def poly(pts, fill, line):
+            qp.setPen(QtGui.QPen(line, 1))
+            qp.setBrush(fill)
+            qp.drawPolygon(QtGui.QPolygonF([P(x, y) for x, y in pts]))
+        qp.setPen(QtGui.QPen(BASE_L, 1))
+        qp.setBrush(BASE)
+        qp.drawRect(QtCore.QRectF(0, 46, 150, 22))
+        poly([(45, 46), (105, 46), (95, 62), (55, 62)], QtGui.QColor(255, 255, 255), BASE_L)
+        board_y, tooth = {"loose": (30, [(47, 46), (103, 46), (93, 62), (57, 62)]),
+                          "gap": (24, [(41, 40), (109, 40), (97.5, 58), (52.5, 58)]),
+                          "tight": (16, [(36, 32), (114, 32), (102.5, 50), (47.5, 50)])}[case]
+        qp.setPen(QtGui.QPen(PLUG_L, 1))
+        qp.setBrush(PLUG)
+        qp.drawRect(QtCore.QRectF(20, board_y, 110, 16))
+        poly(tooth, PLUG, PLUG_L)
+        if case == "loose":
+            qp.setPen(QtGui.QPen(RED, 2.5))
+            qp.drawLine(P(45, 46), P(55, 62))
+            qp.drawLine(P(105, 46), P(95, 62))
+        elif case == "gap":
+            qp.setPen(QtGui.QPen(BLUE, 1.5))
+            qp.drawLine(P(138, 40), P(138, 46))
+            qp.drawLine(P(132, 40), P(146, 40))
+            qp.drawLine(P(132, 46), P(146, 46))
+        else:
+            qp.setPen(QtGui.QPen(RED, 2))
+            qp.drawLine(P(138, 32), P(138, 46))
+        qp.end()
+        return pm
+
+    class Card(QtWidgets.QFrame):
+        clicked = QtCore.Signal()
+
+        def __init__(self, pm, title, text):
+            super().__init__()
+            self.setObjectName("fitcard")
+            self.setCursor(QtCore.Qt.PointingHandCursor)
+            self.setFocusPolicy(QtCore.Qt.StrongFocus)
+            v = QtWidgets.QVBoxLayout(self)
+            pic = QtWidgets.QLabel()
+            pic.setPixmap(pm)
+            pic.setAlignment(QtCore.Qt.AlignCenter)
+            v.addWidget(pic)
+            t = QtWidgets.QLabel("<b>" + title + "</b>")
+            d = QtWidgets.QLabel(text)
+            d.setWordWrap(True)
+            v.addWidget(t)
+            v.addWidget(d)
+            v.addStretch(1)
+            self.set_selected(False)
+
+        def set_selected(self, on):
+            self.setStyleSheet("QFrame#fitcard { border: %s; border-radius: 8px; }"
+                               % ("2px solid #1f5fbf" if on else "1px solid palette(mid)"))
+
+        def mousePressEvent(self, ev):
+            self.clicked.emit()
+
+        def keyPressEvent(self, ev):
+            if ev.key() in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
+                self.clicked.emit()
+            else:
+                super().keyPressEvent(ev)
+
+    class GrooveSketch(QtWidgets.QWidget):
+        """Querschnitt der Testnut (ueberhoeht)."""
+
+        def __init__(self, depth):
+            super().__init__()
+            self.depth = depth
+            self.setFixedSize(230, 200)
+
+        def paintEvent(self, ev):
+            qp = QtGui.QPainter(self)
+            qp.setRenderHint(QtGui.QPainter.Antialiasing)
+            fg = self.palette().color(QtGui.QPalette.WindowText)
+            qp.setPen(QtGui.QPen(BASE_L, 1))
+            qp.setBrush(BASE)
+            qp.drawRect(QtCore.QRectF(0, 60, 229, 110))
+            qp.setBrush(QtGui.QColor(255, 255, 255))
+            qp.drawPolygon(QtGui.QPolygonF([P(85, 60), P(145, 60), P(121, 150), P(109, 150)]))
+            qp.setPen(QtGui.QPen(BLUE, 1.5))
+            qp.drawLine(P(85, 40), P(145, 40))
+            qp.drawLine(P(85, 34), P(85, 58))
+            qp.drawLine(P(145, 34), P(145, 58))
+            qp.drawText(QtCore.QRectF(0, 12, 230, 20), QtCore.Qt.AlignCenter, translate("VInlay", "Width (measure)"))
+            qp.setPen(QtGui.QPen(fg, 1))
+            qp.drawLine(P(160, 60), P(160, 150))
+            qp.drawLine(P(154, 60), P(166, 60))
+            qp.drawLine(P(154, 150), P(166, 150))
+            qp.drawText(P(168, 110), f"{self.depth:.2f} mm")
+            qp.setPen(QtGui.QPen(RED, 2))
+            qp.drawLine(P(109, 166), P(121, 166))
+            qp.drawText(QtCore.QRectF(0, 172, 230, 20), QtCore.Qt.AlignCenter, translate("VInlay", "Tip"))
+            qp.end()
+
+    def result_box():
+        box = QtWidgets.QFrame()
+        box.setObjectName("fitresult")
+        box.setStyleSheet("QFrame#fitresult { background: #eef4fc; border: 1px solid #c6d8f3; border-radius: 8px; }"
+                          "QFrame#fitresult QLabel { color: #23364f; background: transparent; }")
+        return box
+
+    def mm(v):
+        return ("\u2212" if v < -5e-4 else "+") + f"{abs(v):.3f} mm"
+
+    class FitAssistant(QtWidgets.QDialog):
+        def __init__(self, p, nominal_tip, parent=None):
+            super().__init__(parent)
+            self.p, self.nominal = p, nominal_tip
+            self.T = math.tan(math.radians(p["vbit_angle"]) / 2)
+            self.result_fit = self.result_tip = None
+            self.only_male = False
+            self.case = "loose"
+            self.setWindowTitle(translate("VInlay", "V-Inlay - measure and correct the fit"))
+            self.resize(780, 600)
+            lay = QtWidgets.QVBoxLayout(self)
+            self.tabs = QtWidgets.QTabWidget()
+            lay.addWidget(self.tabs)
+            self.tabs.addTab(self._tab_fit(), translate("VInlay", "How does the plug sit?"))
+            self.tabs.addTab(self._tab_tip(), translate("VInlay", "Measure V-bit"))
+            foot = QtWidgets.QHBoxLayout()
+            self.ck_only = QtWidgets.QCheckBox(translate("VInlay", "Only recompute the plug (the pocket is already milled)"))
+            self.ck_only.setChecked(True)
+            self.ck_only.setToolTip(translate("VInlay", "The fit adjustment only changes the plug. The pocket job is kept as it is, which saves time. Applies only if nothing else that affects the pocket is changed."))
+            foot.addWidget(self.ck_only)
+            foot.addStretch(1)
+            bc = QtWidgets.QPushButton(translate("VInlay", "Cancel"))
+            bc.clicked.connect(self.reject)
+            self.bok = QtWidgets.QPushButton()
+            self.bok.setDefault(True)
+            self.bok.clicked.connect(self._apply)
+            foot.addWidget(bc)
+            foot.addWidget(self.bok)
+            lay.addLayout(foot)
+            self.tabs.currentChanged.connect(self._tab_changed)
+            self._tab_changed(0)
+            self._pick("loose")
+            self._update_tip()
+
+        @staticmethod
+        def _h(text):
+            lab = QtWidgets.QLabel(text)
+            f = lab.font()
+            f.setBold(True)
+            f.setPointSizeF(f.pointSizeF() * 1.1)
+            lab.setFont(f)
+            return lab
+
+        # ----- Wie sitzt der Stempel?
+        def _tab_fit(self):
+            w = QtWidgets.QWidget()
+            v = QtWidgets.QVBoxLayout(w)
+            v.addWidget(self._h(translate("VInlay", "1. What do you see when you put the plug in?")))
+            row = QtWidgets.QHBoxLayout()
+            self.cards = {}
+            for key, title, text in (
+                    ("loose", translate("VInlay", "Rim rests, play"),
+                     translate("VInlay", "The plug sinks in all the way and can be moved sideways.")),
+                    ("gap", translate("VInlay", "Sits, rim does not rest"),
+                     translate("VInlay", "No play. A gap remains between the rim and the base board.")),
+                    ("tight", translate("VInlay", "Does not go in all the way"),
+                     translate("VInlay", "The plug jams at the top, the rim stands far above."))):
+                c = Card(case_pixmap(key), title, text)
+                c.clicked.connect(lambda k=key: self._pick(k))
+                self.cards[key] = c
+                row.addWidget(c, 1)
+            v.addLayout(row)
+            v.addWidget(self._h(translate("VInlay", "2. Measure")))
+            self.stack = QtWidgets.QStackedWidget()
+            # Spiel
+            pg = QtWidgets.QWidget()
+            pl = QtWidgets.QVBoxLayout(pg)
+            pl.setContentsMargins(0, 0, 0, 0)
+            lab = QtWidgets.QLabel(translate("VInlay", "Total play: push the plug board all the way to the left and to the right and measure the difference (the larger value of X and Y)."))
+            lab.setWordWrap(True)
+            pl.addWidget(lab)
+            self.sp_play = QtWidgets.QDoubleSpinBox()
+            self.sp_play.setRange(0, 5)
+            self.sp_play.setDecimals(2)
+            self.sp_play.setSingleStep(0.01)
+            self.sp_play.setSuffix(" mm")
+            self.sp_play.valueChanged.connect(self._update)
+            pl.addWidget(self.sp_play, 0, QtCore.Qt.AlignLeft)
+            pl.addStretch(1)
+            self.stack.addWidget(pg)
+            # Spalt am Rand
+            pg = QtWidgets.QWidget()
+            pl = QtWidgets.QVBoxLayout(pg)
+            pl.setContentsMargins(0, 0, 0, 0)
+            lab = QtWidgets.QLabel(translate("VInlay", "Gap between the milled rim of the plug board and the base board (feeler gauge). Planned: {s:.2f} mm.").format(s=self.p["surface_gap"]))
+            lab.setWordWrap(True)
+            pl.addWidget(lab)
+            self.sp_gap = QtWidgets.QDoubleSpinBox()
+            self.sp_gap.setRange(0, 10)
+            self.sp_gap.setDecimals(2)
+            self.sp_gap.setSingleStep(0.05)
+            self.sp_gap.setSuffix(" mm")
+            self.sp_gap.setValue(self.p["surface_gap"])
+            self.sp_gap.valueChanged.connect(self._update)
+            pl.addWidget(self.sp_gap, 0, QtCore.Qt.AlignLeft)
+            pl.addStretch(1)
+            self.stack.addWidget(pg)
+            # klemmt
+            lab = QtWidgets.QLabel(translate("VInlay", "Nothing to measure. The plug is made smaller in small steps: +{st:.2f} mm per try. Tip: first check the tip under \"Measure V-bit\".").format(st=FIT_STEP))
+            lab.setWordWrap(True)
+            lab.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
+            self.stack.addWidget(lab)
+            self.stack.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
+            v.addWidget(self.stack)
+            box = result_box()
+            bl = QtWidgets.QHBoxLayout(box)
+            left = QtWidgets.QVBoxLayout()
+            left.addWidget(QtWidgets.QLabel(translate("VInlay", "New fit adjustment")))
+            self.lb_fit = QtWidgets.QLabel()
+            f = self.lb_fit.font()
+            f.setPointSizeF(f.pointSizeF() * 2.0)
+            f.setBold(True)
+            self.lb_fit.setFont(f)
+            left.addWidget(self.lb_fit)
+            left.addWidget(QtWidgets.QLabel(translate("VInlay", "previously {v}").format(v=mm(self.p["fit_adjust"]))))
+            bl.addLayout(left)
+            right = QtWidgets.QVBoxLayout()
+            self.lb_e1, self.lb_e2, self.lb_fx = QtWidgets.QLabel(), QtWidgets.QLabel(), QtWidgets.QLabel()
+            for lab in (self.lb_e1, self.lb_e2, self.lb_fx):
+                lab.setWordWrap(True)
+                lab.setMinimumHeight(lab.fontMetrics().lineSpacing() * 2)
+                right.addWidget(lab)
+            bl.addLayout(right, 1)
+            v.addWidget(box)
+            v.addStretch(1)
+            return w
+
+        def _pick(self, case):
+            self.case = case
+            for k, c in self.cards.items():
+                c.set_selected(k == case)
+            self.stack.setCurrentIndex(("loose", "gap", "tight").index(case))
+            self._update()
+
+        def _update(self, *_):
+            p, T = self.p, self.T
+            old, a2 = p["fit_adjust"], p["vbit_angle"] / 2
+            if self.case == "loose":
+                fit = fit_from_play(p, self.sp_play.value())
+                e1 = translate("VInlay", "The plug becomes {v:.3f} mm larger per side.").format(v=old - fit)
+                e2 = translate("VInlay", "It then sits at about the planned depth, the rim about {s:.2f} mm above the base board.").format(s=p["surface_gap"])
+                fx = translate("VInlay", "Calculation: previous - (play/2 + {r:.2f} x tan {a:g}° + {res:.2f})").format(
+                    r=min(p["surface_gap"], p["glue_gap"]), a=a2, res=FIT_RESERVE)
+            elif self.case == "gap":
+                fit = fit_from_gap(p, self.sp_gap.value())
+                e = fit - old
+                e1 = (translate("VInlay", "The plug becomes {v:.3f} mm larger per side.") if e < 0 else
+                      translate("VInlay", "The plug becomes {v:.3f} mm smaller per side.")).format(v=abs(e))
+                e2 = translate("VInlay", "The rim then sits {s:.2f} mm above the base board, as planned.").format(s=p["surface_gap"])
+                fx = translate("VInlay", "Calculation: previous + (measured gap - {s:.2f}) x tan {a:g}°").format(s=p["surface_gap"], a=a2)
+            else:
+                fit = old + FIT_STEP
+                e1 = translate("VInlay", "The plug becomes {v:.3f} mm smaller per side.").format(v=FIT_STEP)
+                e2 = translate("VInlay", "It sinks about {z:.2f} mm deeper.").format(z=FIT_STEP / T)
+                fx = translate("VInlay", "Calculation: previous + {st:.2f} (one step)").format(st=FIT_STEP)
+            self.new_fit = max(-1.0, min(1.0, fit))
+            self.lb_fit.setText(mm(self.new_fit))
+            self.lb_e1.setText(e1)
+            self.lb_e2.setText(e2)
+            self.lb_fx.setText(fx)
+
+        # ----- V-Bit vermessen
+        def _tab_tip(self):
+            w = QtWidgets.QWidget()
+            h = QtWidgets.QHBoxLayout(w)
+            v = QtWidgets.QVBoxLayout()
+            h.addLayout(v, 1)
+            v.addWidget(self._h(translate("VInlay", "1. Mill a test groove")))
+            lab = QtWidgets.QLabel(translate("VInlay", "A straight groove, {l:g} mm long and exactly {d:.2f} mm deep, with the V-bit of the inlay. On a scrap piece: origin at its front left corner, Z0 on the surface, set the same way as for the inlay.").format(l=GROOVE_LEN, d=GROOVE_DEPTH))
+            lab.setWordWrap(True)
+            v.addWidget(lab)
+            b = QtWidgets.QPushButton(translate("VInlay", "Create test job \"V-bit test groove\""))
+            b.clicked.connect(self._make_job)
+            v.addWidget(b, 0, QtCore.Qt.AlignLeft)
+            v.addWidget(self._h(translate("VInlay", "2. Measure the width at the top")))
+            lab = QtWidgets.QLabel(translate("VInlay", "Width of the groove at the surface, with a caliper or a loupe with a scale."))
+            lab.setWordWrap(True)
+            v.addWidget(lab)
+            row = QtWidgets.QHBoxLayout()
+            self.sp_w = QtWidgets.QDoubleSpinBox()
+            self.sp_w.setRange(0, 20)
+            self.sp_w.setDecimals(2)
+            self.sp_w.setSingleStep(0.01)
+            self.sp_w.setSuffix(" mm")
+            w0 = self.nominal + 2 * GROOVE_DEPTH * self.T
+            self.sp_w.setValue(round(w0, 2))
+            self.sp_w.valueChanged.connect(self._update_tip)
+            row.addWidget(self.sp_w)
+            hint = QtWidgets.QLabel(translate("VInlay", "calculated with a {t:.2f} mm tip: {w:.2f} mm").format(t=self.nominal, w=w0))
+            hint.setEnabled(False)
+            row.addWidget(hint)
+            row.addStretch(1)
+            v.addLayout(row)
+            box = result_box()
+            bl = QtWidgets.QVBoxLayout(box)
+            bl.addWidget(QtWidgets.QLabel(translate("VInlay", "Effective tip (incl. runout)")))
+            self.lb_tip = QtWidgets.QLabel()
+            f = self.lb_tip.font()
+            f.setPointSizeF(f.pointSizeF() * 2.0)
+            f.setBold(True)
+            self.lb_tip.setFont(f)
+            bl.addWidget(self.lb_tip)
+            bl.addWidget(QtWidgets.QLabel(translate("VInlay", "previously {t:.2f} mm, calculation: width - 2 x {d:.2f} x tan {a:g}°").format(
+                t=self.nominal, d=GROOVE_DEPTH, a=self.p["vbit_angle"] / 2)))
+            self.lb_tip_e = QtWidgets.QLabel()
+            self.lb_tip_e.setWordWrap(True)
+            self.lb_tip_e.setMinimumHeight(self.lb_tip_e.fontMetrics().lineSpacing() * 3)
+            bl.addWidget(self.lb_tip_e)
+            v.addWidget(box)
+            v.addStretch(1)
+            side = QtWidgets.QVBoxLayout()
+            side.addWidget(GrooveSketch(GROOVE_DEPTH))
+            note = QtWidgets.QLabel(translate("VInlay", "The sketch is exaggerated. With a narrow V-bit the groove is only about half a millimetre wide."))
+            note.setWordWrap(True)
+            note.setFixedWidth(230)
+            side.addWidget(note)
+            side.addStretch(1)
+            h.addLayout(side)
+            return w
+
+        def _update_tip(self, *_):
+            tip = tip_from_groove(self.p, self.sp_w.value())
+            self.new_tip = tip
+            self.lb_tip.setText(f"{tip:.2f} mm")
+            dt = tip - self.nominal
+            if dt > 0.005:
+                t = translate("VInlay", "The tip is {d:.2f} mm wider. Both boards are milled correctly with it from now on; without it the plug would sink {z:.2f} mm too deep.").format(d=dt, z=dt / self.T)
+            elif dt < -0.005:
+                t = translate("VInlay", "The tip is {d:.2f} mm narrower. Without the correction the plug would sit {z:.2f} mm too high.").format(d=-dt, z=-dt / self.T)
+            else:
+                t = translate("VInlay", "Matches the specification, nothing to change.")
+            self.lb_tip_e.setText(t)
+
+        def _make_job(self):
+            doc = App.ActiveDocument or App.newDocument("Inlay")
+            doc.openTransaction("V-Inlay test groove")
+            try:
+                job = make_groove_job(doc, self.p)
+            except Exception as e:
+                doc.abortTransaction()
+                QtWidgets.QMessageBox.critical(self, "V-Inlay", translate("VInlay", "Error: {e}").format(e=e))
+                return
+            doc.commitTransaction()
+            QtWidgets.QMessageBox.information(self, "V-Inlay", translate("VInlay", "The job \"{job}\" was created. Post-process it like the inlay jobs. Origin: front left corner of the scrap piece, Z0 on its surface.").format(job=job.Label))
+
+        # ----- Abschluss
+        def _tab_changed(self, i):
+            self.ck_only.setVisible(i == 0)
+            self.bok.setText(translate("VInlay", "Apply") if i == 0 else translate("VInlay", "Apply tip"))
+
+        def _apply(self):
+            if self.tabs.currentIndex() == 0:
+                self.result_fit = round(self.new_fit, 3)
+                self.only_male = self.ck_only.isChecked()
+            else:
+                self.result_tip = round(self.new_tip, 3)
+            self.accept()
+
+    return FitAssistant
+
+
 def short_info(p, d):
     warn = (translate("VInlay", "\nNote: corner radius smaller than the V-bit allows - {r:.2f} mm is used.").format(r=d['corner_r'])
             if d.get("corner_r_clamped") else "")
@@ -1109,6 +1509,10 @@ def make_dialog(params=None, update=False):
                     val = self._spin(key, *spec)
                 val.setToolTip(tips.get(tag, ""))
                 self.sketch.add_input(tag, val, label)
+            self.btn_fit = QtWidgets.QPushButton(translate("VInlay", "Measure and correct ..."))
+            self.btn_fit.setToolTip(translate("VInlay", "Plug too loose or too tight? Measure it and let the add-on compute the fit adjustment. The tip of the V-bit can be measured there as well."))
+            self.btn_fit.clicked.connect(self._open_fit_assistant)
+            self.sketch.add_side("fit", self.btn_fit)
             # berechnete Werte
             box = QtWidgets.QWidget()
             box.setFixedWidth(250)
@@ -1271,6 +1675,9 @@ def make_dialog(params=None, update=False):
             if kind == "vbit":
                 f.addRow(translate("VInlay", "Tip angle"), self._spin("vbit_angle", 5, 150, 1, 5, "\u00b0"))
                 f.addRow(translate("VInlay", "Tip width"), self._spin("vbit_tip", 0, 5, 3, 0.05, "mm"))
+                tm = self._spin("vbit_tip_measured", 0, 5, 3, 0.01, "mm", translate("VInlay", "not measured"))
+                tm.setToolTip(translate("VInlay", "Effective tip from the test groove (Measure and correct ... > Measure V-bit). Replaces the tip width in the calculation, also for tools from the library. 0 = not measured."))
+                f.addRow(translate("VInlay", "Measured tip"), tm)
                 f.addRow(translate("VInlay", "Shank diameter"), self._spin("vbit_shank", 0.5, 25, 3, 0.1, "mm"))
             else:
                 f.addRow(translate("VInlay", "Diameter"), self._spin(diam_key, 0.5, 50, 2, 0.5, "mm"))
@@ -1446,7 +1853,7 @@ def make_dialog(params=None, update=False):
                 self.lb_detail.setText("")
                 return
             try:
-                p = self.values()
+                p = effective(self.values())
                 d = derive(p)
                 key = (id(g), round(p["width"], 3), round(d["corner_r"], 4), round(p["vbit_tip"], 4),
                        round(p["depth"], 4), round(d["h"], 4))
@@ -1500,7 +1907,7 @@ def make_dialog(params=None, update=False):
                 text += "\n" + translate("VInlay", "Searching for the size without loss of detail ...")
             else:
                 width, angle, r_ok = self._hint
-                p = self.values()
+                p = effective(self.values())
                 d = derive(p)
                 tips = []
                 if p["corner_r"] > d["corner_r_min"] + 1e-9 and r_ok and r_ok >= d["corner_r_min"]:
@@ -1526,7 +1933,7 @@ def make_dialog(params=None, update=False):
         def _run_estimate(self):
             self._run_details()
             try:
-                p = self.values()
+                p = effective(self.values())
                 g = self._est_geom()
                 if g is None:
                     self._est_cache = (None, None)
@@ -1761,6 +2168,26 @@ def make_dialog(params=None, update=False):
             return getattr(self, "orig", None)
 
         def values(self):
+            p = self._values_raw()
+            if getattr(self, "_only_male", False):
+                p["_only_male"] = True
+            return p
+
+        def _open_fit_assistant(self):
+            p = effective(self.values())
+            nominal = self.w["vbit_tip"].value()
+            dlg = _fit_assistant_class()(p, nominal, self)
+            if not dlg.exec_():
+                return
+            if dlg.result_fit is not None:
+                self.w["fit_adjust"].setValue(dlg.result_fit)
+                self._only_male = dlg.only_male
+            if dlg.result_tip is not None:
+                self.w["vbit_tip_measured"].setValue(dlg.result_tip)
+                self._only_male = False
+            self.update_info()
+
+        def _values_raw(self):
             p = dict(self.p)
             for k, s in self.w.items():
                 if isinstance(s, QtWidgets.QDoubleSpinBox):
@@ -1862,7 +2289,7 @@ def make_dialog(params=None, update=False):
             if not hasattr(self, "info") or "use_clear" not in self.w or "clear_d" not in self.w:
                 return
             try:
-                p = self.values()
+                p = effective(self.values())
                 d = derive(p)
                 probs = pin_problems(p, d)
                 self.info.setText(short_info(p, d) + ("\n" + translate("VInlay", "Positioning holes: ") + " ".join(probs) if probs else ""))

@@ -76,6 +76,7 @@ DEFAULTS = dict(
     vbit_id="",                # "" = eigener V-Bit
     vbit_angle=30.0,
     vbit_tip=0.3,
+    vbit_tip_measured=0.0,     # wirksame Spitze aus der Testnut; ersetzt vbit_tip in der Rechnung, 0 = nicht gemessen
     vbit_shank=3.175,          # Schaftdurchmesser des eigenen V-Bits
     rpm_v=18000, feed_v=800.0, plunge_v=150.0, stepdown_v=1.0, stepover_v=0.0,  # 0 = auto
     use_clear=True,
@@ -681,6 +682,82 @@ def _faces(g, z):
             wires.append(Part.makePolygon(pts))
         out.append(Part.makeFace(wires, "Part::FaceMakerBullseye"))
     return out
+
+
+# =========================================================================
+# Passung nachmessen und korrigieren
+# =========================================================================
+FIT_RESERVE = 0.02   # beim Nachkorrigieren etwas strammer: ein zu hoch sitzender Stempel wird ohnehin abgehobelt
+FIT_STEP = 0.03      # Schritt, wenn der Stempel gar nicht hineingeht
+GROOVE_DEPTH = 1.0   # Testnut zum Ausmessen der Spitze
+GROOVE_LEN = 40.0
+
+
+def effective(p):
+    """Die gemessene Spitze ersetzt die Angabe (auch die aus der Werkzeugbibliothek)."""
+    m = p.get("vbit_tip_measured", 0) or 0
+    return dict(p, vbit_tip=m) if m > 0 else p
+
+
+def fit_from_play(p, play):
+    """Rand liegt auf, Stempel hat Spiel (gesamt, in mm): neue Passungskorrektur.
+    Der aufliegende Stempel hat die Reserve min(s, g) x tan(Winkel/2) schon verbraucht."""
+    T = derive(p)["T"]
+    return p["fit_adjust"] - (max(0.0, play) / 2 + min(p["surface_gap"], p["glue_gap"]) * T + FIT_RESERVE)
+
+
+def fit_from_gap(p, gap):
+    """Stempel sitzt ohne Spiel, Spalt Rand - Grundholz gemessen (mm): neue Passungskorrektur.
+    Jede 0.1 mm Hoehenfehler entsprechen 0.1 x tan(Winkel/2) pro Seite."""
+    T = derive(p)["T"]
+    return p["fit_adjust"] + (max(0.0, gap) - p["surface_gap"]) * T
+
+
+def tip_from_groove(p, width, depth=GROOVE_DEPTH):
+    """Wirksame Spitze aus der oben gemessenen Breite einer Nut der Tiefe depth."""
+    return max(0.0, width - 2 * depth * derive(p)["T"])
+
+
+def make_groove_job(doc, p):
+    """Testjob: gerade Nut mit dem V-Bit, GROOVE_DEPTH tief, zum Ausmessen der wirksamen Spitze.
+    Nullpunkt: vordere linke Ecke des Reststuecks, Z0 = Oberflaeche."""
+    import Path.Main.Job as PJ
+    p = dict(DEFAULTS, **{k: v for k, v in p.items() if k in DEFAULTS})
+    d = derive(p)
+    p = dict(p, machine=resolve_machine(p.get("machine", "")))
+    L, W, H = GROOVE_LEN + 20.0, 20.0, 10.0
+    box = doc.addObject("Part::Box", "VInlay_Testnut_Brett")
+    box.Length, box.Width, box.Height = L, W, H
+    box.Placement.Base = App.Vector(0, 0, -H)
+    box.Label = translate("VInlay", "V-bit test groove board")
+    doc.recompute()
+    job = PJ.Create("Job", [box])
+    job.Label = translate("VInlay", "V-bit test groove")
+    if box.ViewObject:
+        box.ViewObject.Visibility = False
+    if p["post"]:
+        job.PostProcessor = p["post"]
+    if hasattr(job, "Machine"):
+        job.Machine = p.get("machine", "")
+    default = list(job.Tools.Group)
+    ceh = (p["vbit_shank"] - p["vbit_tip"]) / 2 / d["T"]
+    tool = _make_toolbit(doc, p["vbit_id"], "v-bit.fcstd",
+                         dict(Diameter=p["vbit_shank"], CuttingEdgeAngle=p["vbit_angle"], TipDiameter=p["vbit_tip"],
+                              CuttingEdgeHeight=ceh, ShankDiameter=p["vbit_shank"], Length=max(20.0, 2 * ceh + 10.0)),
+                         translate("VInlay", "V-bit {a:g}° x {t:g} mm").format(a=p['vbit_angle'], t=p['vbit_tip']), " [Test]")
+    tc = _tool_controller(doc, job, tool, 1, p["rpm_v"], p["feed_v"], p["plunge_v"])
+    _apply_machine(tc, p, "v")
+    for t in default:
+        _remove_tc(doc, job, t)
+    op = _new_custom(job, "VInlay_Testnut", tc)
+    op.Label = translate("VInlay", "Test groove {d:g} mm deep").format(d=GROOVE_DEPTH)
+    f = lambda v: f"{v:.4f}".rstrip("0").rstrip(".")
+    y, x0, x1 = W / 2, 10.0, 10.0 + GROOVE_LEN
+    op.Gcode = ["G0 Z5", f"G0 X{f(x0)} Y{f(y)}", "G0 Z1", f"G1 Z{f(-GROOVE_DEPTH)} F{f(tc.VertFeed.Value)}",
+                f"G1 X{f(x1)} F{f(tc.HorizFeed.Value)}", "G0 Z5"]
+    doc.recompute()
+    attach_gui(job)
+    return job
 
 
 PIN_CLEAR = 1.0  # Mindestabstand Lochrand - Logo-Ecke / Saegezonenrand / Brettkante / Brettunterseite
@@ -1546,9 +1623,18 @@ def find_setups(doc):
 def create_or_update(p, setup=None, doc=None):
     """Erzeugt das Inlay-Objekt mit zwei CAM-Jobs oder aktualisiert sie (Benutzereinstellungen bleiben)."""
     t0 = time.time()
-    p = dict(DEFAULTS, **{k: v for k, v in p.items() if k in DEFAULTS})
+    only_male = bool(p.get("_only_male"))
+    p_in = dict(DEFAULTS, **{k: v for k, v in p.items() if k in DEFAULTS})
+    p = effective(p_in)
     d = derive(p)
     old = get_params(setup) if setup is not None and setup.Parameters else None
+    if only_male:
+        # nur zulaessig, wenn sich am Grundholz nichts aendert
+        plug_only = {"fit_adjust", "surface_gap", "male_board_margin", "male_board_thickness",
+                     "export", "outdir", "prefix", "check", "name"}
+        old_e = effective(old) if old else None
+        if not old_e or any(p[k] != old_e.get(k) for k in DEFAULTS if k not in plug_only):
+            only_male = False
     doc = doc or (setup.Document if setup else App.ActiveDocument) or App.newDocument("VInlay")
     warn = []
     src_objs = []
@@ -1621,12 +1707,19 @@ def create_or_update(p, setup=None, doc=None):
             delete_job(doc, j)
             if src is not None and src.Document:
                 doc.removeObject(src.Name)
+    existing = {getattr(j, ROLE, ""): j for j in setup.Jobs if j and j.Document}
     for kind, board, vreg, depth, w_eff, stock, pk in wanted:
+        if only_male and kind == "Tasche" and existing.get("job_Tasche") is not None:
+            jobs.append((kind, existing["job_Tasche"], None))
+            continue
         log(f"{kind_label(kind)}: Job ...")
         job, pairs = _build_job(doc, setup, geo, p, d, old, kind, board, vreg, depth, w_eff, stock, pk)
         jobs.append((kind, job, pairs))
     setup.Jobs = [j for _, j, _ in jobs]
     for kind, job, pairs in jobs:
+        if pairs is None:
+            report.append(translate("VInlay", "{job}: unchanged (only the plug was recomputed)").format(job=job.Label))
+            continue
         for tc, op, _ in list(pairs):
             log(translate("VInlay", "Computing {op} ...").format(op=op.Label))
             op.recompute()
@@ -1649,7 +1742,8 @@ def create_or_update(p, setup=None, doc=None):
             prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
             files += export_gcode(pairs, outdir, prefix, p["post"], job)
 
-    setup.Parameters = json.dumps({k: p[k] for k in DEFAULTS})
+    # die angegebene Spitze speichern, die gemessene steht separat (vbit_tip_measured)
+    setup.Parameters = json.dumps({k: (p_in[k] if k == "vbit_tip" else p[k]) for k in DEFAULTS})
     setup.SourceObjects = src_objs
     setup.Source = src_txt
     setup.Size = f"{x1 - x0:.1f} x {y1 - y0:.1f} mm"
