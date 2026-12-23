@@ -1158,6 +1158,14 @@ def attach_gui(job):
                         pass
                 op.ViewObject.Proxy = OB.ViewProvider(op.ViewObject, res)
                 op.ViewObject.Visibility = vis
+            # Vom Add-on erzeugte Operationen gelten als fertig: Abbrechen im Bearbeitungsfenster
+            # darf sie nicht loeschen (FreeCAD loescht sonst "neue" Operationen beim Abbrechen).
+            prx = getattr(op.ViewObject, "Proxy", None) if op.ViewObject else None
+            if prx is not None and getattr(prx, "deleteOnReject", False):
+                if hasattr(prx, "setDeleteObjectsOnReject"):
+                    prx.setDeleteObjectsOnReject(False)
+                else:
+                    prx.deleteOnReject = False
     except Exception as e:
         log(translate("VInlay", "Operation display: {e}").format(e=e))
     try:
