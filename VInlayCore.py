@@ -532,9 +532,21 @@ def build_regions(S, p, d):
     rect = box(x0 - m, y0 - m, x1 + m, y1 + m)
     C = rect.difference(I)
     f_em, f_v = _split(S, d["stock_f"], d["wD"], d["clear_r"])
-    m_em, m_v = _split(C, d["stock_m"], d["wH"], d.get("clear_r_m", d["clear_r"]))
+    # Stempel: der aeussere Rand der Saegezone wird weggesaegt. Der Schaftfraeser raeumt dort ohne
+    # Aufmass bis an den Rand (Tasche im Modell um das Aufmass groesser), das V-Bit bleibt bei den Inseln.
+    stock_m, r_m = d["stock_m"], d.get("clear_r_m", d["clear_r"])
+    if p["use_clear"] and r_m > 0:
+        e = max(stock_m, 0.0)
+        C_mill = box(x0 - m - e, y0 - m - e, x1 + m + e, y1 + m + e).difference(I)
+        m_em, m_v = _split(C_mill, stock_m, d["wH"], r_m)
+        band = r_m + stock_m + 0.5
+        keep = rect.buffer(-band, join_style=2) if m - band >= stock_m + max(1.0, 0.75 * d["wH"]) + 1.0 else rect
+        m_v = m_v.intersection(keep)
+    else:
+        C_mill = C
+        m_em, m_v = _split(C, stock_m, d["wH"], r_m)
     return dict(female=S, female_em=f_em, female_v=f_v, islands=I, rect=rect,
-                male=C, male_em=m_em, male_v=m_v)
+                male=C_mill, male_em=m_em, male_v=m_v)
 
 
 

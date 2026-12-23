@@ -55,6 +55,9 @@ with the clearing end mill into both boards, mirrored on the plug board, so dowe
 the hole diameter, shank first) align the plug on the base board when gluing. Remove drill bits before planing. On the plug board they lie in the milled-down saw zone: saw off the
 clamping margin outside the holes.
 
+**Plug board:** the outer edge of the saw zone is sawn off anyway, so the end mill clears right up to
+it and the V-bit only works around the logo.
+
 **Machine (FreeCAD 26.x):** if you have set up a machine in the CAM machine settings, choose it on
 the output tab. The jobs then use its post processor, the rapid speeds of the tool controllers come
 from its axis speeds (for realistic cycle times), and feeds above the axis limits are reduced.
