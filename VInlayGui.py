@@ -1205,16 +1205,21 @@ def _fit_assistant_class():
             pg = QtWidgets.QWidget()
             pl = QtWidgets.QVBoxLayout(pg)
             pl.setContentsMargins(0, 0, 0, 0)
-            lab = QtWidgets.QLabel(translate("VInlay", "Total play: push the plug board all the way to the left and to the right and measure the difference (the larger value of X and Y)."))
+            lab = QtWidgets.QLabel(translate("VInlay", "Total play in X and in Y: push the plug board all the way to one side and to the other and measure the difference. Push it evenly at both ends so that it does not turn, and measure in the middle of the edge."))
             lab.setWordWrap(True)
             pl.addWidget(lab)
-            self.sp_play = QtWidgets.QDoubleSpinBox()
-            self.sp_play.setRange(0, 5)
-            self.sp_play.setDecimals(2)
-            self.sp_play.setSingleStep(0.01)
-            self.sp_play.setSuffix(" mm")
-            self.sp_play.valueChanged.connect(self._update)
-            pl.addWidget(self.sp_play, 0, QtCore.Qt.AlignLeft)
+            prow = QtWidgets.QHBoxLayout()
+            self.sp_play_x, self.sp_play_y = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
+            for axis, sp in (("X", self.sp_play_x), ("Y", self.sp_play_y)):
+                sp.setRange(0, 5)
+                sp.setDecimals(2)
+                sp.setSingleStep(0.01)
+                sp.setSuffix(" mm")
+                sp.valueChanged.connect(self._update)
+                prow.addWidget(QtWidgets.QLabel(axis))
+                prow.addWidget(sp)
+            prow.addStretch(1)
+            pl.addLayout(prow)
             pl.addStretch(1)
             self.stack.addWidget(pg)
             # Spalt am Rand
@@ -1279,10 +1284,10 @@ def _fit_assistant_class():
             p, T = self.p, self.T
             old, a2 = p["fit_adjust"], p["vbit_angle"] / 2
             if self.case == "loose":
-                fit = fit_from_play(p, self.sp_play.value())
+                fit = fit_from_play(p, min(self.sp_play_x.value(), self.sp_play_y.value()))
                 e1 = translate("VInlay", "The plug becomes {v:.3f} mm larger per side.").format(v=old - fit)
                 e2 = translate("VInlay", "It then sits at about the planned depth, the rim about {s:.2f} mm above the base board.").format(s=p["surface_gap"])
-                fx = translate("VInlay", "Calculation: previous - (play/2 + {r:.2f} x tan {a:g}° + {res:.2f})").format(
+                fx = translate("VInlay", "Calculation: previous - (smaller play/2 + {r:.2f} x tan {a:g}° + {res:.2f})").format(
                     r=min(p["surface_gap"], p["glue_gap"]), a=a2, res=FIT_RESERVE)
             elif self.case == "gap":
                 fit = fit_from_gap(p, self.sp_gap.value())
@@ -1297,8 +1302,12 @@ def _fit_assistant_class():
                 e2 = translate("VInlay", "It sinks about {z:.2f} mm deeper.").format(z=FIT_STEP / T)
                 fx = translate("VInlay", "Calculation: previous + {st:.2f} (one step)").format(st=FIT_STEP)
             warn = ""
-            if self.case == "loose" and self.sp_play.value() > 0.3:
-                warn = translate("VInlay", "Very large play: a wrong tip alone hardly explains this. Before milling a new plug, check the backlash of the axes, lost steps, and whether pocket and plug were milled with the same settings.")
+            if self.case == "loose":
+                px, py = self.sp_play_x.value(), self.sp_play_y.value()
+                if abs(px - py) > 0.15:
+                    warn = translate("VInlay", "X and Y differ a lot. The calculation uses the smaller value, so that the plug goes in in both directions. Measure again without turning the board; if the difference stays, check the axis with the larger play (backlash, lost steps).")
+                elif min(px, py) > 0.3:
+                    warn = translate("VInlay", "Very large play: a wrong tip alone hardly explains this. Before milling a new plug, check the backlash of the axes, lost steps, and whether pocket and plug were milled with the same settings.")
             self.lb_warn.setText(warn)
             self.lb_warn.setVisible(bool(warn))
             self.new_fit = max(-1.0, min(1.0, fit))
