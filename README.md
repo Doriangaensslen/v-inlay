@@ -7,6 +7,10 @@ other CAM job.
 
 ![icon](icons/VInlay.svg)
 
+![The V-Inlay dialog: logo preview and cross-section with gaps, fit and V-bit](docs/dialog_inlay.png)
+
+![The two CAM jobs: pocket in the base board (left) and plug (right)](docs/result.png)
+
 ## Features
 
 - One parametric inlay object that holds both CAM jobs and keeps all settings; edit and update it
@@ -55,11 +59,15 @@ with the clearing end mill into both boards, mirrored on the plug board, so dowe
 the hole diameter, shank first) align the plug on the base board when gluing. Remove drill bits before planing. On the plug board they lie in the milled-down saw zone: saw off the
 clamping margin outside the holes.
 
+![Tab "Boards and holes": stock, saw zone, origin and positioning holes](docs/dialog_boards.png)
+
 **Fit too loose or too tight?** Next to the fit adjustment there is "Measure and correct ...". Choose
 how the plug sits (rim rests with play, sits with a gap at the rim, does not go in), enter what you
 measured, and the add-on computes the new fit adjustment; with "Only recompute the plug" the milled
 pocket job is kept. The second tab creates a test groove job; from the measured groove width the
 add-on computes the effective tip of the V-bit (including runout) and uses it for both boards.
+
+![Fit assistant](docs/fit_assistant.png)
 
 **Plug board:** the outer edge of the saw zone is sawn off anyway, so the end mill clears right up to
 it and the V-bit only works around the logo.
@@ -72,6 +80,8 @@ Workflow: mill the pocket in the base board and the plug in the plug board, saw 
 margin in the saw zone, glue the plug face down into the pocket, then cut or plane away the plug
 board down to the surface.
 
+**Try it:** the example logo [docs/grizzly.svg](docs/grizzly.svg) was used for the screenshots.
+
 ## Translations
 
 The source language is English. Translations live in `translations/`. After changing texts in the
@@ -81,6 +91,9 @@ Linguist) and run the script again to create the `.qm` file.
 ## License
 
 LGPL-2.1-or-later, see [LICENSE](LICENSE).
+
+The example logo `docs/grizzly.svg` is "Bear head" by Delapouite from [game-icons.net](https://game-icons.net),
+licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (background square removed).
 
 ---
 
