@@ -3,12 +3,12 @@
   <name>V-Inlay</name>
   <description>V-carve inlays in the CAM workbench: creates one CAM job for the pocket (base board) and one for the plug, with a V-bit and an optional end mill for clearing. Parametric, with live sketches for gaps, fit, corner radius, stock and origin.</description>
   <version>0.2.11</version>
-  <date>2026-12-03</date>
+  <date>2026-12-23</date>
   <maintainer email="Doriangaensslen@gmail.com">Dorian Gaensslen</maintainer>
   <license file="LICENSE">LGPL-2.1-or-later</license>
   <url type="repository" branch="main">https://github.com/Doriangaensslen/v-inlay</url>
   <url type="bugtracker">https://github.com/Doriangaensslen/v-inlay/issues</url>
-  <url type="readme">https://raw.githubusercontent.com/Doriangaensslen/v-inlay/main/README.md</url>
+  <url type="readme">https://github.com/Doriangaensslen/v-inlay/blob/main/README.md</url>
   <icon>icons/VInlay.svg</icon>
   <freecadmin>1.1.0</freecadmin>
   <tag>CAM</tag>
