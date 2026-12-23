@@ -2,25 +2,27 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Copyright (c) 2026 Dorian Gaensslen
 # ***************************************************************************
-# *  core.py  -  V-Carve-Inlay (Stempel-Intarsie) fuer FreeCAD 1.1 CAM
+# *  core.py  -  V-carve inlay (plug inlay) for FreeCAD CAM
 # *
-# *  Legt im aktuellen Dokument ein Inlay-Objekt und zwei normale CAM-Jobs an:
-# *    "<Name> Tasche"  (Grundholz, weiblich)
-# *    "<Name> Stempel" (gespiegelter Stempel, maennlich)
-# *  Je Job: Ausraeumfraeser (optional) und V-Bit mit den echten Werkzeugen.
-# *  Die V-Bit-Bahn wird ueber "Extra Offset" auf die wirksame Breite gesetzt.
+# *  Creates an inlay object and two ordinary CAM jobs in the active document:
+# *    "<Name> Pocket" (base board, female; internal key "Tasche")
+# *    "<Name> Plug"   (mirrored plug, male; internal key "Stempel")
+# *  Per job: clearing end mill (optional) and V-bit with the real tools.
+# *  The V-bit path is set to the effective width with "Extra Offset".
 # *
-# *  Begriffe:
-# *    Taschentiefe D, Leimspalt g (glue gap), Oberflaechenspalt s (surface gap)
-# *    Eintauchtiefe t = D - g, Stempelhoehe h = t + s
-# *    Stempel-Offset o = t * tan(Winkel/2) (+ Passungskorrektur)
-# *  Nullpunkt: X/Y = Mitte des Logos, Z = Oberseite des jeweiligen Holzes.
+# *  Terms:
+# *    pocket depth D, glue gap g, surface gap s
+# *    insertion depth t = D - g, plug height h = t + s
+# *    plug offset o = t * tan(angle/2) (+ fit adjustment)
+# *  Origin: X/Y = centre of the logo, Z = top of the respective board.
 # ***************************************************************************
 import importlib
 import json
 import math
 import os
 import re
+import shutil
+import tempfile
 import time
 
 import FreeCAD as App
@@ -28,125 +30,86 @@ import Part
 
 try:
     import FreeCADGui as Gui
-except ImportError:  # Konsole ohne GUI
+except ImportError:  # console without GUI
     Gui = None
 
+import shapely
 from shapely import affinity
 from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+from .params import (DEFAULTS, FIT_RESERVE, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
+                     chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, side_params,
+                     tip_from_groove)
 from .pins import PIN_CLEAR, pin_offset, pin_positions, pin_gcode as _pin_gcode
 from .svg import fill_geometry as _fill_geometry, read_svg
 
 try:
     translate = App.Qt.translate
-except AttributeError:  # ausserhalb von FreeCAD (Tests)
+except AttributeError:  # outside FreeCAD (tests)
     def translate(context, text):
         return text
 
 
 def QT_TRANSLATE_NOOP(context, text):
-    """Markiert Texte fuer die Uebersetzung; FreeCAD uebersetzt sie selbst (Eigenschaften, Befehle)."""
+    """Marks texts for translation; FreeCAD translates them itself (properties, commands)."""
     return text
 
 
 def kind_label(kind):
-    """Anzeigename fuer die interne Job-Art ("Tasche"/"Stempel" bleiben als Schluessel unveraendert)."""
+    """Display name of the internal job kind ("Tasche"/"Stempel" stay unchanged as keys, they are stored in documents)."""
     return {"Tasche": translate("VInlay", "Pocket"), "Stempel": translate("VInlay", "Plug")}.get(kind, kind)
 
 PREF_PATH = "User parameter:BaseApp/Preferences/Mod/VInlay"
-Q = 16  # Kreisaufloesung fuer shapely-Offsets
+Q = 16  # circle resolution for shapely offsets
 
-DEFAULTS = dict(
-    source="svg",              # "svg" oder "selection"
-    svg_path="",
-    width=0.0,                 # 0 = Originalgroesse
-    origin="center",           # Nullpunkt X/Y: "center" = Brettmitte, "corner" = Ecke vorne links; Z0 = Brettoberflaeche
-    depth=2.0,                 # Taschentiefe D
-    glue_gap=0.5,              # Leimspalt g
-    surface_gap=0.5,           # Oberflaechenspalt s
-    fit_adjust=0.0,            # + = Stempel kleiner (lockerer)
-    corner_r=0.0,              # 0 = automatisch
-    male_margin=15.0,          # Ausraeumrand um das Logo am Stempel
-    female_board_margin=30.0,  # nur fuer Modell/Rohteil
-    male_board_margin=30.0,
-    female_board_thickness=20.0,
-    male_board_thickness=8.0,
-    vbit_id="",                # "" = eigener V-Bit
-    vbit_angle=30.0,
-    vbit_tip=0.3,
-    vbit_tip_measured=0.0,     # wirksame Spitze aus der Testnut; ersetzt vbit_tip in der Rechnung, 0 = nicht gemessen
-    vbit_shank=3.175,          # Schaftdurchmesser des eigenen V-Bits
-    rpm_v=18000, feed_v=800.0, plunge_v=150.0, stepdown_v=1.0, stepover_v=0.0,  # 0 = auto
-    use_clear=True,
-    clear_id="",               # "" = eigener Schaftfraeser
-    clear_d=4.0,
-    rpm_c=18000, feed_c=1500.0, plunge_c=250.0, stepdown_c=2.0, stepover_c=60.0,
-    clear_same=True,           # gleicher Ausraeumfraeser fuer Tasche und Stempel
-    clear_id_m="",             # eigener Ausraeumfraeser fuer den Stempel (wenn clear_same=False)
-    clear_d_m=6.0,
-    rpm_cm=18000, feed_cm=2000.0, plunge_cm=300.0, stepdown_cm=2.0, stepover_cm=60.0,
-    flutes_v=1, flutes_c=2, flutes_cm=2,   # Schneidenzahl eigener Werkzeuge (fuer den Zahnvorschub)
-    name="Inlay",
-    export=False,              # G-Code gleich schreiben
-    outdir="",
-    prefix="",
-    post="grbl",
-    machine="auto",            # Maschine aus FreeCAD (ab 26.x); "auto" = erste vorhandene, "" = keine (Postprozessor)
-    make_female=True,
-    make_male=True,
-    check=True,
-    pins=False,                # zwei Positionsloecher zum Ausrichten beim Verleimen
-    pin_layout="fl_br",        # diagonal: "fl_br" = vorne links + hinten rechts, "fr_bl" = vorne rechts + hinten links
-    pin_d=6.0,                 # Lochdurchmesser
-    pin_depth=5.0,             # Lochtiefe in jedem Brett (Stempel: ab dem abgefraesten Boden)
-    pin_offset=0.0,            # Lochmitte von der Logo-Ecke aus, in X und in Y; 0 = Mitte der Saegezone
-)
+class _Progress:
+    """Busy indicator in the status bar while an inlay is computed. Unlike Gui.updateGui() it does not
+    process clicks and key presses, so the document cannot be changed in the middle of the computation."""
+
+    def __init__(self, text):
+        self.pi = None
+        try:
+            self.pi = App.Base.ProgressIndicator()
+            self.pi.start(text, 0)
+        except Exception as e:  # noqa: BLE001 - no progress bar (e.g. console): compute without it
+            App.Console.PrintLog(f"[V-Inlay] no progress indicator: {e}\n")
+            self.pi = None
+
+    def next(self):
+        if self.pi is not None:
+            try:
+                self.pi.next()
+            except Exception as e:  # noqa: BLE001
+                App.Console.PrintLog(f"[V-Inlay] progress indicator: {e}\n")
+                self.pi = None
+
+    def stop(self):
+        if self.pi is not None:
+            try:
+                self.pi.stop()
+            except Exception as e:  # noqa: BLE001
+                App.Console.PrintLog(f"[V-Inlay] progress indicator: {e}\n")
+            self.pi = None
 
 
-# Schluessel des Stempel-Ausraeumfraesers -> Schluessel, unter denen ihn der Stempel-Job verwendet
-PLUG_CLEAR_KEYS = dict(clear_id="clear_id_m", clear_d="clear_d_m", rpm_c="rpm_cm", feed_c="feed_cm",
-                       plunge_c="plunge_cm", stepdown_c="stepdown_cm", stepover_c="stepover_cm",
-                       flutes_c="flutes_cm")
+_PROGRESS = None
 
 
-def side_params(p, kind):
-    """Parameter aus Sicht eines Jobs: der Stempel nimmt seinen eigenen Ausraeumfraeser, wenn gewaehlt."""
-    if p is None or kind not in ("Stempel", "male") or p.get("clear_same", True):
-        return p
-    q = dict(p)
-    for a, b in PLUG_CLEAR_KEYS.items():
-        q[a] = p.get(b, p.get(a))
-    return q
-
-
-def chipload(feed, rpm, flutes):
-    """Zahnvorschub in mm pro Schneide: Vorschub / (Drehzahl x Schneiden)."""
-    return feed / (rpm * flutes) if rpm > 0 and flutes > 0 else 0.0
-
-
-def chipload_range(diameter):
-    """Ueblicher Zahnvorschub in Holz (Hartholz unten .. Weichholz oben) fuer einen Schaftfraeser."""
-    pts = [(3.175, 0.076, 0.152), (6.35, 0.229, 0.330), (9.525, 0.381, 0.508), (12.7, 0.483, 0.584)]
-    if diameter <= pts[0][0]:
-        f = diameter / pts[0][0]
-        return pts[0][1] * f, pts[0][2] * f
-    for (d0, a0, b0), (d1, a1, b1) in zip(pts, pts[1:]):
-        if diameter <= d1:
-            f = (diameter - d0) / (d1 - d0)
-            return a0 + f * (a1 - a0), b0 + f * (b1 - b0)
-    return pts[-1][1], pts[-1][2]
+def _log_ignored(what, e):
+    """Failures of optional steps: only in the log file, the computation goes on."""
+    App.Console.PrintLog(f"[V-Inlay] {what}: {e}\n")
 
 
 def log(msg):
     App.Console.PrintMessage("[V-Inlay] " + msg + "\n")
-    if Gui:
-        Gui.updateGui()
+    if _PROGRESS is not None:
+        _PROGRESS.next()
 
 
 def read_selection(sel=None):
-    """Flaechen/geschlossene Konturen von FreeCAD-Objekten (XY-Ebene)."""
+    """Faces/closed outlines of FreeCAD objects (XY plane)."""
     if sel is None:
         sel = Gui.Selection.getSelection() if Gui else []
     if not sel:
@@ -173,46 +136,8 @@ def read_selection(sel=None):
 
 
 # =========================================================================
-# Kennwerte und Geometrie
+# Key values and geometry
 # =========================================================================
-def derive(p):
-    """Abgeleitete Werte. Wirft ValueError bei unsinnigen Eingaben."""
-    if not 5 <= p["vbit_angle"] <= 150:
-        raise ValueError(translate("VInlay", "The V-bit angle must be between 5 and 150 degrees."))
-    if p["vbit_tip"] < 0:
-        raise ValueError(translate("VInlay", "The V-bit tip must not be negative."))
-    if p["depth"] <= 0:
-        raise ValueError(translate("VInlay", "The pocket depth must be greater than 0."))
-    if p["glue_gap"] < 0 or p["surface_gap"] < 0:
-        raise ValueError(translate("VInlay", "Gaps must not be negative."))
-    if p["glue_gap"] >= p["depth"]:
-        raise ValueError(translate("VInlay", "The glue gap must be smaller than the pocket depth."))
-    T = math.tan(math.radians(p["vbit_angle"]) / 2)
-    D, g, s, tip = p["depth"], p["glue_gap"], p["surface_gap"], p["vbit_tip"]
-    t = D - g
-    off = t * T + p["fit_adjust"]
-    h = t + s
-    wD = tip + 2 * D * T
-    wH = tip + 2 * h * T
-    # kleinster sinnvoller Eckenradius: halbe V-Bit-Breite an der Oberflaeche (Tasche bzw. Stempel)
-    r_min = math.ceil(max(wD, wH) / 2 / 0.05 - 1e-9) * 0.05
-    r = max(p["corner_r"], r_min)
-    stock_f = ((t * T + 0.05) + (tip + D * T - 0.05)) / 2
-    stock_m = ((t * T + 0.05) + (tip + h * T - 0.05)) / 2
-    # Bahnabstand automatisch: Restgrat hoechstens 70 % des Spalts. Die Pruefung erlaubt 80 %,
-    # so bleibt Reserve und spitze V-Bits (kleiner Winkel) erzeugen keine Grenzfaelle.
-    so_f = (tip + 2 * T * 0.7 * g) / wD if g > 0 else tip / wD
-    so_m = (tip + 2 * T * 0.7 * s) / wH if s > 0 else tip / wH
-    so_auto = max(10, min(50, int(math.floor(100 * min(so_f, so_m)))))
-    so_v = p["stepover_v"] if p["stepover_v"] > 0 else so_auto
-    return dict(T=T, t=t, offset=off, h=h, wD=wD, wH=wH, corner_r=r, corner_r_min=r_min,
-                corner_r_clamped=0 < p["corner_r"] < r_min, stock_f=stock_f, stock_m=stock_m,
-                stepover_v=so_v, stepover_v_auto=so_auto,
-                clear_r=p["clear_d"] / 2 if p["use_clear"] else 0.0,
-                clear_r_m=side_params(p, "Stempel")["clear_d"] / 2 if p["use_clear"] else 0.0,
-                ridge_f=(so_v / 100 * wD - tip) / (2 * T), ridge_m=(so_v / 100 * wH - tip) / (2 * T))
-
-
 def summary_text(p, d):
     return (translate("VInlay", "Insertion depth of the plug: {t:.2f} mm\n").format(t=d["t"]) +
             (translate("VInlay", "Plug larger per side by: {o:.3f} mm\n") if d["offset"] < 0 else
@@ -247,8 +172,8 @@ def build_regions(S, p, d):
     rect = box(x0 - m, y0 - m, x1 + m, y1 + m)
     C = rect.difference(I)
     f_em, f_v = _split(S, d["stock_f"], d["wD"], d["clear_r"])
-    # Stempel: der aeussere Rand der Saegezone wird weggesaegt. Der Schaftfraeser raeumt dort ohne
-    # Aufmass bis an den Rand (Tasche im Modell um das Aufmass groesser), das V-Bit bleibt bei den Inseln.
+    # Plug: the outer edge of the saw zone is sawn off. The end mill clears there without
+    # stock allowance up to the edge (pocket in the model larger by the allowance), the V-bit stays at the islands.
     stock_m, r_m = d["stock_m"], d.get("clear_r_m", d["clear_r"])
     if p["use_clear"] and r_m > 0:
         e = max(stock_m, 0.0)
@@ -265,16 +190,35 @@ def build_regions(S, p, d):
 
 
 
+def _valid(g):
+    """Valid polygonal geometry. Scaling a logo down can let nearly touching edges cross by rounding;
+    such a geometry is repaired (valid geometries stay exactly as they are)."""
+    if g.is_valid:
+        return g
+    from shapely.validation import make_valid
+    v = make_valid(g)
+    return unary_union([q for q in getattr(v, "geoms", [v]) if q.geom_type in ("Polygon", "MultiPolygon")])
+
+
+def _robust(op, a, b):
+    """Boolean operation of two shapely geometries; if GEOS fails on nearly touching edges, again
+    with snap rounding to 1e-6 mm (the result is the same within that tolerance)."""
+    try:
+        return op(a, b)
+    except shapely.errors.GEOSException:
+        return op(a, b, grid_size=1e-6)
+
+
 def detail_changes(S_raw, p, d=None, r=None):
-    """Was der Eckenradius (V-Bit) an der Grafik zerstoert, in mm, zentriert wie die Vorschau.
-    Liefert (weggeschnitten, gefuellt) als Listen von Polygonen. Gezaehlt werden nur echte Verluste:
-    Teile, die verschwinden oder zerfallen, zugelaufene Loecher, verbundene Formen und grosse Flaechen.
-    Abgerundete Ecken (auch spitze) gehoeren zum V-Carve und zaehlen nicht."""
+    """What the corner radius (V-bit) destroys in the graphic, in mm, centred like the preview.
+    Returns (cut away, filled) as lists of polygons. Only real losses count:
+    parts that vanish or fall apart, holes that close up, shapes that join and large areas.
+    Rounded corners (also pointed ones) belong to V-carving and do not count."""
     d = d or derive(p)
     r = d["corner_r"] if r is None else r
     x0, y0, x1, y1 = S_raw.bounds
     sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
-    S = affinity.scale(affinity.translate(S_raw, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0))
+    S = _valid(affinity.scale(affinity.translate(S_raw, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0)))
     P = _open(_close(_open(S, r), r), r)
     big = 5 * r * r
     sp = [q for q in getattr(S, "geoms", [S]) if q.geom_type == "Polygon" and q.area > 0.01]
@@ -282,18 +226,18 @@ def detail_changes(S_raw, p, d=None, r=None):
     tp, ts = STRtree(pp), STRtree(sp)
 
     def n_parts(q):
-        return sum(1 for i in tp.query(q) if pp[i].intersects(q) and pp[i].intersection(q).area > 0.01)
-    broken = {i for i, q in enumerate(sp) if n_parts(q) != 1}       # verschwunden oder zerfallen
+        return sum(1 for i in tp.query(q) if pp[i].intersects(q) and _robust(shapely.intersection, pp[i], q).area > 0.01)
+    broken = {i for i, q in enumerate(sp) if n_parts(q) != 1}       # vanished or fallen apart
     filled_holes = [h for h in (Polygon(ring) for q in sp for ring in q.interiors)
-                    if h.area > 0.01 and h.difference(P).area < 0.01]
+                    if h.area > 0.01 and _robust(shapely.difference, h, P).area < 0.01]
 
     def parts(g):
         return [q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 0.02]
     cut, fill = [], []
-    for c in parts(S.difference(P)):
+    for c in parts(_robust(shapely.difference, S, P)):
         if c.area > big or any(i in broken for i in ts.query(c) if sp[i].intersects(c)):
             cut.append(c)
-    for f in parts(P.difference(S)):
+    for f in parts(_robust(shapely.difference, P, S)):
         fb = f.buffer(0.01)
         touching = [i for i in ts.query(fb) if sp[i].intersects(fb)]
         if f.area > big or len(touching) >= 2 or any(f.intersects(h) for h in filled_holes):
@@ -302,9 +246,9 @@ def detail_changes(S_raw, p, d=None, r=None):
 
 
 def detail_hints(S_raw, p, d=None):
-    """Wie es ohne Detailverlust ginge: (noetige Logobreite in mm oder None, groesster V-Bit-Winkel oder None,
-    groesster zulaessiger Eckenradius oder None).
-    Beides per Bisektion; dauert ein paar Sekunden, deshalb im Hintergrund aufrufen."""
+    """How it would work without losing details: (required logo width in mm or None, largest V-bit angle or None,
+    largest permissible corner radius or None).
+    Both by bisection; takes a few seconds, so call it in the background."""
     d = d or derive(p)
     x0, y0, x1, y1 = S_raw.bounds
     w0 = p["width"] if p["width"] > 0 else (x1 - x0)
@@ -344,17 +288,17 @@ def detail_hints(S_raw, p, d=None):
     return width, angle, r_ok
 
 
-# Abgleich mit den von FreeCAD berechneten Zykluszeiten (Anfahren, Rueckzuege, Rampen)
+# matched to the cycle times computed by FreeCAD (approach, retracts, ramps)
 EST_FACTOR_CLEAR, EST_FACTOR_V = 1.4, 1.6
 
 
 def estimate_times(S_raw, p):
-    """Grobe Fraeszeit in Minuten, ohne Fraeswege zu berechnen: Flaeche / Bahnabstand x Ebenen / Vorschub.
-    Liefert {True: {...}, False: {...}} fuer mit / ohne Schaftfraeser, je
-    {'female': (min_schaft, min_vbit), 'male': (min_schaft, min_vbit)}."""
+    """Rough machining time in minutes, without computing toolpaths: area / stepover x levels / feed.
+    Returns {True: {...}, False: {...}} for with / without end mill, each
+    {'female': (min_endmill, min_vbit), 'male': (min_endmill, min_vbit)}."""
     x0, y0, x1, y1 = S_raw.bounds
     sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
-    S = affinity.scale(S_raw, sc, sc, origin=(0, 0))
+    S = _valid(affinity.scale(S_raw, sc, sc, origin=(0, 0)))
     res = {}
     for uc in (True, False):
         q = dict(p, use_clear=uc)
@@ -399,42 +343,11 @@ def _faces(g, z):
 
 
 # =========================================================================
-# Passung nachmessen und korrigieren
+# Measure and correct the fit
 # =========================================================================
-FIT_RESERVE = 0.02   # beim Nachkorrigieren etwas strammer: ein zu hoch sitzender Stempel wird ohnehin abgehobelt
-FIT_STEP = 0.03      # Schritt, wenn der Stempel gar nicht hineingeht
-GROOVE_DEPTH = 1.0   # Testnut zum Ausmessen der Spitze
-GROOVE_LEN = 40.0
-
-
-def effective(p):
-    """Die gemessene Spitze ersetzt die Angabe (auch die aus der Werkzeugbibliothek)."""
-    m = p.get("vbit_tip_measured", 0) or 0
-    return dict(p, vbit_tip=m) if m > 0 else p
-
-
-def fit_from_play(p, play):
-    """Rand liegt auf, Stempel hat Spiel (gesamt, in mm): neue Passungskorrektur.
-    Der aufliegende Stempel hat die Reserve min(s, g) x tan(Winkel/2) schon verbraucht."""
-    T = derive(p)["T"]
-    return p["fit_adjust"] - (max(0.0, play) / 2 + min(p["surface_gap"], p["glue_gap"]) * T + FIT_RESERVE)
-
-
-def fit_from_gap(p, gap):
-    """Stempel sitzt ohne Spiel, Spalt Rand - Grundholz gemessen (mm): neue Passungskorrektur.
-    Jede 0.1 mm Hoehenfehler entsprechen 0.1 x tan(Winkel/2) pro Seite."""
-    T = derive(p)["T"]
-    return p["fit_adjust"] + (max(0.0, gap) - p["surface_gap"]) * T
-
-
-def tip_from_groove(p, width, depth=GROOVE_DEPTH):
-    """Wirksame Spitze aus der oben gemessenen Breite einer Nut der Tiefe depth."""
-    return max(0.0, width - 2 * depth * derive(p)["T"])
-
-
 def make_groove_job(doc, p):
-    """Testjob: gerade Nut mit dem V-Bit, GROOVE_DEPTH tief, zum Ausmessen der wirksamen Spitze.
-    Nullpunkt: vordere linke Ecke des Reststuecks, Z0 = Oberflaeche."""
+    """Test job: straight groove with the V-bit, GROOVE_DEPTH deep, for measuring the effective tip.
+    Origin: front left corner of the offcut, Z0 = surface."""
     import Path.Main.Job as PJ
     p = dict(DEFAULTS, **{k: v for k, v in p.items() if k in DEFAULTS})
     d = derive(p)
@@ -475,7 +388,7 @@ def make_groove_job(doc, p):
 
 
 def pin_problems(p, d):
-    """Gruende, warum die Positionsloecher so nicht gehen (leere Liste = in Ordnung)."""
+    """Reasons why the positioning holes do not work like this (empty list = fine)."""
     if not p.get("pins"):
         return []
     r, a, c = p["pin_d"] / 2, pin_offset(p), PIN_CLEAR
@@ -503,7 +416,7 @@ def pin_problems(p, d):
 
 
 def _new_custom(job, name, tc):
-    """Benutzerdefinierte Operation (eigener G-Code) anlegen, ohne dass FreeCAD nach dem Werkzeug fragt."""
+    """Creates a custom operation (own G-code) without FreeCAD asking for the tool."""
     import Path.Op.Custom as OP
     others = [t for t in job.Tools.Group if t is not tc]
     for t in others:
@@ -530,10 +443,10 @@ def _board(region, outline, margin, thickness, depth):
 
 
 # =========================================================================
-# Werkzeuge
+# Tools
 # =========================================================================
 def library_tools(kind):
-    """[(id, label, props)] der Werkzeugbibliothek; kind = 'vbit' oder 'endmill'."""
+    """[(id, label, props)] of the tool library; kind = 'vbit' or 'endmill'."""
     out = []
     try:
         from Path.Tool.camassets import cam_assets
@@ -552,16 +465,16 @@ def library_tools(kind):
                 dd = tb.to_dict()
                 for sec in ("parameter", "attribute", "parameters", "attributes"):
                     raw.update(dd.get(sec) or {})
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - optional step, keep going
+                _log_ignored("tool library entry", e)
 
             def val(k):
                 try:
                     q = tb.get_property(k)
                     return float(q.Value) if hasattr(q, "Value") else float(q)
-                except Exception:
-                    pass
-                # Attribute wie Chipload/Flutes stehen je nach Version nur im Asset-Dictionary ("0.05 mm")
+                except Exception as e:  # noqa: BLE001 - optional step, keep going
+                    _log_ignored("tool property", e)
+                # depending on the version, attributes such as Chipload/Flutes are only in the asset dictionary ("0.05 mm")
                 m = re.match(r"\s*([-+]?[0-9]*[.,]?[0-9]+)", str(raw.get(k, "")))
                 return float(m.group(1).replace(",", ".")) if m else None
             out.append((tb.get_id(), tb.label, dict(Diameter=val("Diameter"), CuttingEdgeAngle=val("CuttingEdgeAngle"),
@@ -573,7 +486,7 @@ def library_tools(kind):
 
 
 def _make_toolbit(doc, lib_id, shape_file, props, label, lib_suffix=""):
-    """Bibliothekswerkzeug (unveraendert) oder eigenes Werkzeug mit props."""
+    """Library tool (unchanged) or custom tool with props."""
     from Path.Tool.toolbit import ToolBit
     bit = None
     if lib_id:
@@ -620,29 +533,12 @@ def _remove_tc(doc, job, tc):
             doc.removeObject(body.Name)
 
 
-def _clone(job, orig):
-    for o in job.Model.Group:
-        if o.Label in (orig.Label, "Model-" + orig.Label) or orig in (getattr(o, "Objects", None) or []):
-            return o
-    raise RuntimeError("Modellkopie nicht gefunden: " + orig.Label)
 
 
-def _setup_pocket(op, base, tc, stepover, stepdown, depth, extra_offset=0.0):
-    op.ToolController = tc
-    op.Base = base
-    op.StepOver = max(1, int(round(stepover)))
-    op.ExtraOffset = extra_offset
-    # Raster + Randkontur; reines "Offset" laesst Stege stehen
-    _zigzag_with_outline(op)
-    for prop in ("StartDepth", "FinalDepth", "StepDown"):
-        op.setExpression(prop, None)
-    op.StartDepth = 0
-    op.FinalDepth = -depth
-    op.StepDown = stepdown
 
 
 # =========================================================================
-# Pruefung der Fraeswege
+# Toolpath check
 # =========================================================================
 def _path_lines(op, zmax):
     lines = []
@@ -680,7 +576,7 @@ def _sweep(lines, r):
 
 
 def _placed(g, plc):
-    """shapely-Geometrie mit der Platzierung des Job-Modells (Nullpunkt) verschieben/drehen."""
+    """Moves/rotates a shapely geometry with the placement of the job model (origin)."""
     if plc is None:
         return g
     ax = plc.Rotation.Axis
@@ -691,7 +587,7 @@ def _placed(g, plc):
 
 
 def check_job(kind, pairs, reg, p, d, plc=None):
-    """Prueft Wandabstaende und Restgrate am Boden. Rueckgabe: Liste von Textzeilen."""
+    """Checks wall distances and ridges on the floor. Returns: text lines, number of problems."""
     T, tip = d["T"], p["vbit_tip"]
     reg = {k: (_placed(v, plc) if hasattr(v, "geom_type") else v) for k, v in reg.items()}
     zoff = plc.Base.z if plc is not None else 0.0
@@ -704,7 +600,7 @@ def check_job(kind, pairs, reg, p, d, plc=None):
         ref = reg["islands"]
         floor = reg["rect"].buffer(-2.0).difference(reg["islands"].buffer(depth * T, quad_segs=Q))
     tol = 0.8 * gap if gap > 0 else 0.05
-    out, cover = [], []
+    out, cover, bad = [], [], 0
     for tc, op, is_v in pairs:
         lines = _path_lines(op, zoff - depth)
         all_pts = MultiPoint([pt for l in _path_lines(op, zoff - 1e-3) for pt in l])
@@ -713,22 +609,25 @@ def check_job(kind, pairs, reg, p, d, plc=None):
         soll = vd / 2 if is_v else r_c + (d["stock_f"] if kind == "Grundholz" else d["stock_m"])
         if math.isnan(dist):
             continue
-        flag = "OK" if dist >= soll - 0.06 else translate("VInlay", "TOO CLOSE")
+        ok = dist >= soll - 0.06
+        bad += not ok
+        flag = "OK" if ok else translate("VInlay", "TOO CLOSE")
         out.append(translate("VInlay", "  {op}: distance to contour {dist:.3f} mm (target {soll:.3f}) {flag}").format(op=op.Label, dist=dist, soll=soll, flag=flag))
         cover.append(_sweep(lines, (tip / 2 + tol * T) if is_v else r_c))
     miss = floor.difference(unary_union(cover))
     spots = [q for q in getattr(miss, "geoms", [miss]) if q.area > 0.05]
     if spots:
+        bad += 1
         out.append(translate("VInlay", "  WARNING: {n} spot(s) on the floor with ridges > {tol:.2f} mm ({a:.1f} mm²), e.g. at X{x:.1f} Y{y:.1f}").format(n=len(spots), tol=tol, a=sum(q.area for q in spots), x=spots[0].centroid.x, y=spots[0].centroid.y))
     else:
         out.append(translate("VInlay", "  Floor: no ridge higher than {tol:.2f} mm").format(tol=tol))
-    return out
+    return out, bad
 
 
 
 
 # =========================================================================
-# Jobs anlegen, aktualisieren, loeschen
+# Create, update and delete jobs
 # =========================================================================
 def _tool_dia(tc):
     q = tc.Tool.Diameter
@@ -736,7 +635,7 @@ def _tool_dia(tc):
 
 
 ROLE = "VInlayRole"
-VZ = 0.01  # V-Bit-Flaechen liegen 0.01 mm unter dem Boden (nur Hilfsgeometrie)
+VZ = 0.01  # V-bit faces lie 0.01 mm below the floor (helper geometry only)
 
 
 def _tag(obj, role):
@@ -751,7 +650,7 @@ def _role(obj):
 
 
 def _model_shape(board, v_region, depth):
-    """Ein Modell pro Job: Brett mit Vertiefung + V-Bit-Flaechen (knapp unter dem Boden)."""
+    """One model per job: board with recess + V-bit faces (just below the floor)."""
     return Part.makeCompound([board] + _faces(v_region, -depth - VZ)), len(board.Faces)
 
 
@@ -763,7 +662,7 @@ def _face_sets(shape, nb, depth):
 
 
 def _new_pocket(job, name, tc):
-    """PocketShape anlegen, ohne dass FreeCAD nach dem Werkzeug fragt."""
+    """Creates a PocketShape without FreeCAD asking for the tool."""
     import Path.Op.PocketShape as OP
     others = [t for t in job.Tools.Group if t is not tc]
     for t in others:
@@ -779,8 +678,8 @@ def _new_pocket(job, name, tc):
 
 
 def _zigzag_with_outline(op):
-    """Raster mit abschliessender Randbahn. FreeCAD 1.1: Muster "ZigZagOffset".
-    Neuere Versionen (26.x): Muster "ZigZag" plus ein Schlichtdurchgang ohne Aufmass."""
+    """Zigzag with a final outline pass. FreeCAD 1.1: pattern "ZigZagOffset".
+    Newer versions (26.x): pattern "ZigZag" plus one finishing pass without allowance."""
     try:
         enums = op.getEnumerationsOfProperty("ClearingPattern") or []
     except Exception:
@@ -817,8 +716,8 @@ def _set_tool(doc, tc, tool, kind):
 
 
 def _make_vtool(doc, p, d, kind):
-    # Kegelhoehe; die Form von FreeCAD setzt die Schneide darueber noch einmal so hoch an. Die Gesamtlaenge
-    # muss beides fassen, sonst schneidet sich das Profil selbst (Revolution ungueltig, z.B. bei 15°).
+    # Cone height; FreeCAD's shape puts the cutting edge that high once more above it. The total length
+    # must hold both, otherwise the profile intersects itself (invalid revolution, e.g. at 15°).
     ceh = (p["vbit_shank"] - p["vbit_tip"]) / 2 / d["T"]
     t = _make_toolbit(doc, p["vbit_id"], "v-bit.fcstd",
                       dict(Diameter=p["vbit_shank"], CuttingEdgeAngle=p["vbit_angle"], TipDiameter=p["vbit_tip"],
@@ -841,7 +740,7 @@ MACHINE_NOTES = []
 
 
 def _ensure_tc(doc, job, role, kind, p, d, old, number):
-    """Werkzeugsteuerung holen/anlegen. Bestehende Einstellungen bleiben, ausser der Dialogwert hat sich geaendert."""
+    """Gets/creates the tool controller. Existing settings stay unless the dialog value has changed."""
     tcs = {_role(t): t for t in job.Tools.Group if _role(t)}
     tc = tcs.get(role)
     sfx = "v" if role == "vbit" else "c"
@@ -876,7 +775,7 @@ def _set_depths(op, depth, stepdown, force):
 
 
 def attach_gui(job):
-    """CAM-Darstellung wie bei Jobs aus dem Menue: Doppelklick oeffnet Job, Operation und Werkzeug wie gewohnt."""
+    """CAM display like jobs from the menu: double click opens job, operation and tool as usual."""
     if not Gui or job is None or not getattr(job, "ViewObject", None):
         return
     try:
@@ -886,8 +785,8 @@ def attach_gui(job):
             vo.Proxy = JG.ViewProvider(vo)
             try:
                 vo.addExtension("Gui::ViewProviderGroupExtensionPython")
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - optional step, keep going
+                _log_ignored("job view extension", e)
             vo.Proxy.deleteOnReject = False
     except Exception as e:
         log(translate("VInlay", "Job display: {e}").format(e=e))
@@ -902,12 +801,12 @@ def attach_gui(job):
                     try:
                         import Path.Op.Gui.Custom as CU
                         res = CU.Command.res
-                    except Exception:
-                        pass
+                    except Exception as e:  # noqa: BLE001 - optional step, keep going
+                        _log_ignored("custom operation icon", e)
                 op.ViewObject.Proxy = OB.ViewProvider(op.ViewObject, res)
                 op.ViewObject.Visibility = vis
-            # Vom Add-on erzeugte Operationen gelten als fertig: Abbrechen im Bearbeitungsfenster
-            # darf sie nicht loeschen (FreeCAD loescht sonst "neue" Operationen beim Abbrechen).
+            # Operations created by the add-on count as finished: cancelling the edit panel
+            # must not delete them (otherwise FreeCAD deletes "new" operations on cancel).
             prx = getattr(op.ViewObject, "Proxy", None) if op.ViewObject else None
             if prx is not None and getattr(prx, "deleteOnReject", False):
                 if hasattr(prx, "setDeleteObjectsOnReject"):
@@ -926,8 +825,8 @@ def attach_gui(job):
 
 
 def _set_origin(job, board, p, old, new_job):
-    """Nullpunkt: Z0 = Brettoberflaeche (Modell liegt darunter), X0/Y0 = Brettmitte oder Ecke vorne links.
-    Nur bei neuem Job oder geaenderter Einstellung setzen, damit eigene Verschiebungen erhalten bleiben."""
+    """Origin: Z0 = board surface (model lies below), X0/Y0 = board centre or front left corner.
+    Only set for a new job or a changed setting, so that the user's own shifts are kept."""
     origin = p.get("origin", "center")
     if not (new_job or old is None or old.get("origin", "center") != origin):
         return
@@ -937,7 +836,7 @@ def _set_origin(job, board, p, old, new_job):
     plc = clone.Placement
     plc.Base = base
     clone.Placement = plc
-    # Rohteil (Stock) folgt dem Modell nicht von selbst: seine Lage ist die eigene Placement
+    # the stock does not follow the model by itself: its position is its own placement
     st = getattr(job, "Stock", None)
     if st is not None:
         sp = st.Placement
@@ -953,7 +852,7 @@ def _job_model(job):
 
 def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w_eff, stock, pins=()):
     p, old = side_params(p, kind), side_params(old, kind)
-    """Job anlegen oder aktualisieren. Rueckgabe: (job, [(tc, op, is_v)])."""
+    """Creates or updates a job. Returns: (job, [(tc, op, is_v)])."""
     import Path.Main.Job as PJ
     name = setup.Label
     jobs = {getattr(j, ROLE, ""): j for j in setup.Jobs if j and j.Document}
@@ -969,11 +868,11 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         if src.ViewObject:
             src.ViewObject.Visibility = False
         doc.recompute()
-        # Name muss mit "Job" beginnen: daran erkennt FreeCAD (Simulator u.a.), dass ein CAM-Job existiert
+        # the name must start with "Job": that is how FreeCAD (simulator etc.) recognises a CAM job
         job = PJ.Create("Job", [src])
         _tag(job, "job_" + kind)
         doc.recompute()
-        # Rohteil = zugeschnittenes Brett, ohne Zugabe
+        # stock = cut board, without allowance
         for ext in ("ExtXneg", "ExtXpos", "ExtYneg", "ExtYpos", "ExtZneg", "ExtZpos"):
             if hasattr(job.Stock, ext):
                 setattr(job.Stock, ext, 0)
@@ -990,7 +889,9 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         src.Label = translate("VInlay", "{name} {kind} model").format(name=name, kind=kind_label(kind))
         if old and p["post"] != old.get("post") and p["post"]:
             job.PostProcessor = p["post"]
-        if hasattr(job, "Machine") and job.Machine != p.get("machine", ""):
+        # only when the machine was changed in the dialog; a machine chosen in the job itself stays
+        if hasattr(job, "Machine") and old is not None and \
+                p.get("machine", "") != resolve_machine(old.get("machine", "")):
             job.Machine = p.get("machine", "")
         default = []
         doc.recompute()
@@ -1005,7 +906,7 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     pairs = []
     od = derive(old) if old else None
 
-    # Ausraeumen
+    # Clearing
     op_c = ops.get("clear")
     if p["use_clear"] and floor:
         fresh = op_c is None
@@ -1024,7 +925,7 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     elif op_c is not None:
         op_c.Active = False
 
-    # V-Bit
+    # V-bit
     op_v = ops.get("vbit")
     if vfaces:
         fresh = op_v is None
@@ -1036,9 +937,9 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         op_v.Base = [(clone, vfaces)]
         dv = _tool_dia(tc_v)
         op_v.ExtraOffset = w_eff / 2 - dv / 2
-        # Bahnabstand: wird aus Spalten und V-Bit berechnet, in % des echten Werkzeugdurchmessers
+        # stepover: computed from the gaps and the V-bit, in % of the real tool diameter
         so_new = d["stepover_v"] / 100.0 * w_eff / dv * 100.0
-        # FreeCAD nimmt ganze Prozent: abrunden, damit der Restgrat nie groesser wird als berechnet
+        # FreeCAD takes whole percent: round down, so that the ridge never becomes larger than computed
         so_int = max(1, int(math.floor(so_new + 1e-6)))
         if fresh or new_job or od is None or abs(od["stepover_v"] - d["stepover_v"]) > 1e-9 \
                 or _vbit_spec(p) != _vbit_spec(old) or op_v.StepOver > so_int:
@@ -1049,7 +950,7 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     elif op_v is not None:
         op_v.Active = False
 
-    # Positionsloecher (mit dem Ausraeumfraeser, nach dem Ausraeumen)
+    # Positioning holes (with the clearing end mill, after clearing)
     op_p = ops.get("pins")
     if pins and tc_c is not None:
         if op_p is None:
@@ -1061,7 +962,7 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
     elif op_p is not None:
         op_p.Active = False
         op_p = None
-    # Reihenfolge: Ausraeumen, Positionsloecher (gleicher Fraeser, kein zusaetzlicher Wechsel), V-Bit
+    # order: clearing, positioning holes (same cutter, no extra tool change), V-bit
     rank = {"clear": 0, "pins": 1, "vbit": 2}
     grp = list(job.Operations.Group)
     want = sorted(grp, key=lambda o: rank.get(_role(o), 3))
@@ -1078,7 +979,7 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
         setup.addObject(job)
     _set_origin(job, board, p, old, new_job)
     if op_p is not None:
-        # Koordinaten mit dem Nullpunkt des Modells; Stempel: ab Brettoberflaeche (darueber ist schon abgefraest)
+        # coordinates with the origin of the model; plug: from the board surface (above it is already milled away)
         plc = clone.Placement
         pts = [(v.x, v.y) for v in (plc.multVec(App.Vector(x, y, 0)) for x, y in pins)]
         z0 = plc.Base.z
@@ -1091,7 +992,7 @@ def _build_job(doc, setup, geo_group, p, d, old, kind, board, v_region, depth, w
 
 
 def available_machines():
-    """Namen der in FreeCAD angelegten Maschinen (ab FreeCAD 26.x), sonst leere Liste."""
+    """Names of the machines set up in FreeCAD (FreeCAD 26.x and later), otherwise an empty list."""
     try:
         from Machine.models.machine import MachineFactory
         return list(MachineFactory.list_configurations())
@@ -1117,7 +1018,7 @@ def get_machine(name):
 
 
 def machine_limits(name):
-    """(max. Eilgang XY, max. Eilgang Z) in mm/min aus der Maschine, oder None."""
+    """(max. rapid XY, max. rapid Z) in mm/min from the machine, or None."""
     m = get_machine(name)
     if m is None:
         return None
@@ -1129,8 +1030,8 @@ def machine_limits(name):
 
 
 def _apply_machine(tc, p, sfx):
-    """Eilgang der Werkzeugsteuerung aus der Maschine; Vorschuebe auf die Achsgrenzen begrenzen.
-    Rueckgabe: Liste von Hinweisen."""
+    """Rapid speeds of the tool controller from the machine; limit feeds to the axis limits.
+    Returns: list of notes."""
     lim = machine_limits(p.get("machine"))
     if lim is None or not hasattr(tc, "HorizRapid"):
         return []
@@ -1154,7 +1055,7 @@ def available_posts():
 
 
 def delete_job(doc, job):
-    """CAM-Job mit Operationen, Werkzeugen, Modellkopien und Rohteil entfernen."""
+    """Removes a CAM job with operations, tools, model copies and stock."""
     if job is None or job.Document is None:
         return
     tools = [tc.Tool for tc in job.Tools.Group if getattr(tc, "Tool", None)]
@@ -1167,19 +1068,19 @@ def delete_job(doc, job):
         try:
             if o.Document:
                 doc.removeObject(o.Name)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - optional step, keep going
+            _log_ignored("remove job object", e)
     for b in bodies:
         try:
             if b and b.Document:
                 b.removeObjectsFromDocument()
                 doc.removeObject(b.Name)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - optional step, keep going
+            _log_ignored("remove tool body", e)
 
 
 def _export_machine(job, pairs, outdir, prefix):
-    """Neuer Ablauf ab FreeCAD 26.x: Postprozessor aus der Maschine, ein Abschnitt pro Werkzeug."""
+    """New flow from FreeCAD 26.x: post processor from the machine, one section per tool."""
     from Path.Post.Processor import PostProcessorFactory
     m = get_machine(job.Machine)
     post = (m.postprocessor_file_name if m else "") or "generic"
@@ -1218,8 +1119,37 @@ def export_gcode(pairs, outdir, prefix, post, job=None):
     return files
 
 
+def prepare_export(to_export, outdir, prefix, post, check_bad=()):
+    """Writes the G-code into a temporary folder first. Returns what finish_export needs, with the
+    jobs whose check found problems and the files in outdir that would be replaced."""
+    tmp = tempfile.mkdtemp(prefix="vinlay_")
+    written = []
+    for job, pairs in to_export:
+        written += export_gcode(pairs, tmp, prefix, post, job)
+    existing = [os.path.join(outdir, os.path.basename(f)) for f in written
+                if os.path.exists(os.path.join(outdir, os.path.basename(f)))]
+    return dict(tmp=tmp, files=written, outdir=outdir, check_bad=list(check_bad), existing=existing)
+
+
+def finish_export(pending):
+    """Moves the prepared G-code files into the output folder (replacing files of the same name)."""
+    os.makedirs(pending["outdir"], exist_ok=True)
+    out = []
+    for f in pending["files"]:
+        dst = os.path.join(pending["outdir"], os.path.basename(f))
+        shutil.copyfile(f, dst)
+        out.append(dst)
+    discard_export(pending)
+    return out
+
+
+def discard_export(pending):
+    """Deletes the prepared G-code files without writing them."""
+    shutil.rmtree(pending["tmp"], ignore_errors=True)
+
+
 class VInlaySetup:
-    """Parametrisches Inlay-Objekt: enthaelt die beiden CAM-Jobs und speichert alle Einstellungen."""
+    """Parametric inlay object: holds the two CAM jobs and stores all settings."""
 
     def __init__(self, obj):
         obj.Proxy = self
@@ -1241,16 +1171,28 @@ class VInlaySetup:
         add("App::PropertyLength", "PocketDepth", QT_TRANSLATE_NOOP("App::Property", "Pocket depth"))
         add("App::PropertyLength", "GlueGap", QT_TRANSLATE_NOOP("App::Property", "Glue gap"))
         add("App::PropertyLength", "SurfaceGap", QT_TRANSLATE_NOOP("App::Property", "Surface gap"))
-        add("App::PropertyLength", "FitAdjust", QT_TRANSLATE_NOOP("App::Property", "Fit adjustment"))
+        add("App::PropertyDistance", "FitAdjust", QT_TRANSLATE_NOOP("App::Property", "Fit adjustment (negative = tighter)"))
         add("App::PropertyLength", "InsertDepth", QT_TRANSLATE_NOOP("App::Property", "Insertion depth of the plug"))
         add("App::PropertyLength", "PlugHeight", QT_TRANSLATE_NOOP("App::Property", "Plug height"))
-        add("App::PropertyLength", "PlugOffset", QT_TRANSLATE_NOOP("App::Property", "Plug smaller per side"))
+        add("App::PropertyDistance", "PlugOffset", QT_TRANSLATE_NOOP("App::Property", "Plug smaller per side (negative = larger)"))
         add("App::PropertyString", "VBit", "V-Bit")
         add("App::PropertyString", "ClearingTool", QT_TRANSLATE_NOOP("App::Property", "Clearing tool"))
         add("App::PropertyStringList", "Report", QT_TRANSLATE_NOOP("App::Property", "Result of the check"))
+        add("App::PropertyFileIncluded", "SvgFile",
+            QT_TRANSLATE_NOOP("App::Property", "Copy of the SVG file, used when the original file is missing"))
 
     def onDocumentRestored(self, obj):
+        # 0.2.x stored FitAdjust and PlugOffset as lengths, which cannot be negative
+        for n in ("FitAdjust", "PlugOffset"):
+            if n in obj.PropertiesList and obj.getTypeIdOfProperty(n) == "App::PropertyLength":
+                obj.removeProperty(n)
         self.setup_properties(obj)
+        try:
+            p = effective(get_params(obj))
+            obj.FitAdjust = p["fit_adjust"]
+            obj.PlugOffset = derive(p)["offset"]
+        except (ValueError, KeyError, TypeError) as e:
+            App.Console.PrintLog(f"[V-Inlay] {obj.Label}: {e}\n")
 
     def execute(self, obj):
         pass
@@ -1268,11 +1210,21 @@ class VInlaySetup:
         return None
 
 
-def get_params(obj):
+def params_damaged(obj):
+    """True if the stored settings of the inlay object cannot be read."""
     try:
-        return dict(DEFAULTS, **json.loads(obj.Parameters or "{}"))
-    except Exception:
+        v = json.loads(obj.Parameters or "{}")
+        return not isinstance(v, dict)
+    except ValueError:
+        return True
+
+
+def get_params(obj):
+    """Stored settings; defaults (with a warning in the report view) if they cannot be read."""
+    if params_damaged(obj):
+        App.Console.PrintWarning(translate("VInlay", "V-Inlay: the stored settings of \"{name}\" cannot be read, the defaults are used.").format(name=obj.Label) + "\n")
         return dict(DEFAULTS)
+    return dict(DEFAULTS, **json.loads(obj.Parameters or "{}"))
 
 
 def find_setups(doc):
@@ -1280,18 +1232,32 @@ def find_setups(doc):
 
 
 def create_or_update(p, setup=None, doc=None):
-    """Erzeugt das Inlay-Objekt mit zwei CAM-Jobs oder aktualisiert sie (Benutzereinstellungen bleiben)."""
+    """Creates the inlay object with two CAM jobs or updates them (the user's settings in the jobs stay).
+    If "export" is set, the G-code is only written if the check finds nothing and no file is
+    replaced; otherwise it waits in res["export_pending"] (finish_export / discard_export)."""
+    global _PROGRESS
+    _PROGRESS = _Progress(translate("VInlay", "V-Inlay: computing ..."))
+    try:
+        return _create_or_update(p, setup, doc)
+    finally:
+        _PROGRESS.stop()
+        _PROGRESS = None
+
+
+def _create_or_update(p, setup, doc):
     t0 = time.time()
     only_male = bool(p.get("_only_male"))
     p_in = dict(DEFAULTS, **{k: v for k, v in p.items() if k in DEFAULTS})
     p = effective(p_in)
     d = derive(p)
     old = get_params(setup) if setup is not None and setup.Parameters else None
+    # compare with the effective previous values (measured V-bit tip), as the new ones are effective too;
+    # otherwise every update after measuring the tip would create new tools and reset the stepover
+    old_e = effective(old) if old else None
     if only_male:
-        # nur zulaessig, wenn sich am Grundholz nichts aendert
+        # only allowed if nothing changes on the base board
         plug_only = {"fit_adjust", "surface_gap", "male_board_margin", "male_board_thickness",
                      "export", "outdir", "prefix", "check", "name"}
-        old_e = effective(old) if old else None
         if not old_e or any(p[k] != old_e.get(k) for k in DEFAULTS if k not in plug_only):
             only_male = False
     doc = doc or (setup.Document if setup else App.ActiveDocument) or App.newDocument("VInlay")
@@ -1303,14 +1269,20 @@ def create_or_update(p, setup=None, doc=None):
         S, w = read_selection(src_objs)
         src_txt = translate("VInlay", "Selection: ") + ", ".join(o.Label for o in src_objs)
     else:
-        if not p["svg_path"] or not os.path.isfile(p["svg_path"]):
-            raise RuntimeError(translate("VInlay", "SVG file not found: ") + str(p["svg_path"]))
-        S, w = read_svg(p["svg_path"])
+        svg_file = p["svg_path"]
+        if not svg_file or not os.path.isfile(svg_file):
+            emb = getattr(setup, "SvgFile", "") if setup is not None else ""
+            if emb and os.path.isfile(emb):
+                svg_file = emb
+                warn.append(translate("VInlay", "SVG file not found ({f}); the copy stored in the document was used.").format(f=p["svg_path"]))
+            else:
+                raise RuntimeError(translate("VInlay", "SVG file not found: ") + str(p["svg_path"]))
+        S, w = read_svg(svg_file)
         src_txt = p["svg_path"]
     warn += w
     x0, y0, x1, y1 = S.bounds
     sc = p["width"] / (x1 - x0) if p["width"] > 0 else 1.0
-    S = affinity.scale(affinity.translate(S, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0))
+    S = _valid(affinity.scale(affinity.translate(S, -(x0 + x1) / 2, -(y0 + y1) / 2), sc, sc, origin=(0, 0)))
     x0, y0, x1, y1 = S.bounds
     log(f"Logo {x1 - x0:.1f} x {y1 - y0:.1f} mm")
     if p["vbit_id"]:
@@ -1339,6 +1311,8 @@ def create_or_update(p, setup=None, doc=None):
             except Exception as e:
                 log(f"ViewProvider: {e}")
     setup.Label = p["name"] or "Inlay"
+    if p["source"] == "svg" and svg_file != getattr(setup, "SvgFile", None):
+        setup.SvgFile = svg_file    # keep a copy in the document
     geo = setup.GeometryGroup
     if geo is None or geo.Document is None:
         geo = doc.addObject("App::DocumentObjectGroup", "VInlay_Geometrie")
@@ -1347,6 +1321,7 @@ def create_or_update(p, setup=None, doc=None):
     geo.Label = translate("VInlay", "{name} source geometry").format(name=setup.Label)
 
     jobs, report, files = [], [], []
+    to_export, check_bad = [], []
     MACHINE_NOTES.clear()
     p = dict(p, machine=resolve_machine(p.get("machine", "")))
     wanted = []
@@ -1358,7 +1333,7 @@ def create_or_update(p, setup=None, doc=None):
         wanted.append(("Stempel", _board(reg["male"], reg["rect"], p["male_board_margin"],
                                          p["male_board_thickness"], d["h"]),
                        reg["male_v"], d["h"], d["wH"], d["stock_m"], [(-x, y) for x, y in pins]))
-    # nicht mehr gewuenschte Jobs entfernen
+    # remove jobs that are no longer wanted
     kinds = {w[0] for w in wanted}
     for j in list(setup.Jobs):
         if j and j.Document and getattr(j, ROLE, "")[4:] not in kinds:
@@ -1372,7 +1347,7 @@ def create_or_update(p, setup=None, doc=None):
             jobs.append((kind, existing["job_Tasche"], None))
             continue
         log(f"{kind_label(kind)}: Job ...")
-        job, pairs = _build_job(doc, setup, geo, p, d, old, kind, board, vreg, depth, w_eff, stock, pk)
+        job, pairs = _build_job(doc, setup, geo, p, d, old_e, kind, board, vreg, depth, w_eff, stock, pk)
         jobs.append((kind, job, pairs))
     setup.Jobs = [j for _, j, _ in jobs]
     for kind, job, pairs in jobs:
@@ -1392,16 +1367,25 @@ def create_or_update(p, setup=None, doc=None):
         plc = clone.Placement
         if p["check"]:
             log(translate("VInlay", "Checking {job} ...").format(job=job.Label))
-            report += [f"{job.Label}:"] + check_job("Grundholz" if kind == "Tasche" else "Stempel",
-                                                     [q for q in pairs if _role(q[1]) != "pins"], reg, p, d, plc)
+            lines, bad = check_job("Grundholz" if kind == "Tasche" else "Stempel",
+                                   [q for q in pairs if _role(q[1]) != "pins"], reg, p, d, plc)
+            report += [f"{job.Label}:"] + lines
+            if bad:
+                check_bad.append(job.Label)
         if p["export"]:
-            outdir = p["outdir"] or (os.path.dirname(p["svg_path"]) if p["source"] == "svg" else
-                                     (os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")))
-            os.makedirs(outdir, exist_ok=True)
-            prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
-            files += export_gcode(pairs, outdir, prefix, p["post"], job)
+            to_export.append((job, pairs))
+    pending = None
+    if to_export:
+        svg_dir = os.path.dirname(p["svg_path"]) if p["source"] == "svg" else ""
+        outdir = p["outdir"] or (svg_dir if svg_dir and os.path.isdir(svg_dir) else
+                                 (os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")))
+        prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
+        pending = prepare_export(to_export, outdir, prefix, p["post"], check_bad)
+        if not pending["check_bad"] and not pending["existing"]:
+            files = finish_export(pending)
+            pending = None
 
-    # die angegebene Spitze speichern, die gemessene steht separat (vbit_tip_measured)
+    # store the stated tip; the measured one is kept separately (vbit_tip_measured)
     setup.Parameters = json.dumps({k: (p_in[k] if k == "vbit_tip" else p[k]) for k in DEFAULTS})
     setup.SourceObjects = src_objs
     setup.Source = src_txt
@@ -1424,10 +1408,10 @@ def create_or_update(p, setup=None, doc=None):
     setup.Report = report + ([translate("VInlay", "Notes:")] + warn if warn else [])
     doc.recompute()
     if any("Touched" in o.State for o in doc.Objects):
-        doc.recompute()      # Werkzeugformen, die erst nach den Operationen neu erzeugt wurden
+        doc.recompute()      # tool shapes that were only regenerated after the operations
     if Gui:
         Gui.SendMsgToActiveView("ViewFit")
     res = dict(setup=setup, jobs=[j for _, j, _ in jobs], report=report, warnings=warn, files=files,
-               derived=d, seconds=time.time() - t0, size=(x1 - x0, y1 - y0))
+               export_pending=pending, derived=d, seconds=time.time() - t0, size=(x1 - x0, y1 - y0))
     log(translate("VInlay", "Done in {s:.0f} s").format(s=res['seconds']))
     return res

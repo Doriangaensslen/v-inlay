@@ -12,7 +12,23 @@
   element) are applied, arc flags written without separators are read correctly, `width="100%"`
   no longer stretches the logo, rounded rectangles (`rx`/`ry`) keep their corners. Paths that cannot
   be read completely and unsupported CSS are reported.
-- Cancelling the dialog without an open document no longer leaves an empty document.
+- Updating keeps more of your own changes: after measuring the V-bit tip, the tools and the
+  stepover are no longer replaced on every update, and a machine chosen in the job stays unless it
+  is changed in the dialog.
+- G-code is held back when the toolpath check finds problems or files would be replaced; the dialog
+  asks before writing.
+- No more `Gui.updateGui()` during the computation (clicks could change the document meanwhile);
+  a busy indicator is shown instead.
+- The SVG is stored in the document (`SvgFile`) and used when the original file is missing.
+- `FitAdjust` and `PlugOffset` can show negative values (they were lengths, shown as 0).
+- SVG files with entity declarations are refused.
+- Damaged stored settings are reported instead of being replaced silently.
+- A logo scaled down so far that edges nearly touch no longer stops with a geometry error
+  (the outline is repaired; logos that were fine stay exactly as they were).
+- Smaller fixes: preview cache no longer keyed by object address, closed dialogs are freed,
+  cancelling without an open document no longer leaves an empty document, unused code removed,
+  ignored errors are written to the log, comments in English, settings and calculations in
+  `params.py` with tests, CI on GitHub (tests and lint).
 - The example logo's licence (CC BY 3.0) is declared in `package.xml` and included in `LICENSES/`.
 - Tests for the SVG reader and the positioning holes (`tests/`).
 

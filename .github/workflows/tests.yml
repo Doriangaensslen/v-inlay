@@ -1,0 +1,25 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install shapely numpy pytest ruff
+      - name: Lint (syntax errors, undefined names, swallowed exceptions)
+        run: ruff check --select E9,F63,F7,F82,S110,E722 freecad tests VInlayCore.py VInlayGui.py
+      - name: Check package.xml
+        run: python -c "import xml.etree.ElementTree as E; E.parse('package.xml')"
+      - name: Tests
+        run: python -m pytest -q tests

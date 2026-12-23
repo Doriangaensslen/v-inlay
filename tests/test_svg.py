@@ -84,3 +84,11 @@ def test_self_intersecting_nonzero(svg, tmp_path):
                      f'<path fill-rule="{rule}" d="{d}"/></svg>')
         g, _ = svg.read_svg(str(f))
         assert g.contains(svg.Polygon([(49.5, -49.5), (50.5, -49.5), (50.5, -50.5)])) == filled
+
+
+def test_entities_rejected(svg, tmp_path):
+    f = tmp_path / "entities.svg"
+    f.write_text('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;">]>'
+                 '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><rect width="5" height="5"/><desc>&b;</desc></svg>')
+    with pytest.raises(RuntimeError):
+        svg.read_svg(str(f))

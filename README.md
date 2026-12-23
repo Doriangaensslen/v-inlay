@@ -29,7 +29,10 @@ other CAM job.
   - which areas the end mill and the V-bit cut, with toolpaths
 - Estimated machining time with and without the end mill.
 - Origin at the board center or the front left corner; Z0 is the top surface of the board.
-- Optional check of the computed toolpaths (distance to the contour, ridges on the floor).
+- Optional check of the computed toolpaths (distance to the contour, ridges on the floor). If the
+  check finds a problem or G-code files would be replaced, you are asked before anything is written.
+- A copy of the SVG is stored in the document, so an inlay can still be updated when the original
+  file has moved or the document is opened on another computer.
 - English and German user interface (follows the FreeCAD language setting).
 
 ## Requirements

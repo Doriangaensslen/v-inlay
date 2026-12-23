@@ -438,7 +438,12 @@ def _rect(el, step):
 
 def read_svg(path):
     """Reads the filled shapes of an SVG file. Returns: shapely geometry in mm (y up), warnings."""
-    root = ET.parse(path).getroot()
+    with open(path, "rb") as f:
+        data = f.read()
+    # entity declarations are not needed for drawings and can blow up the parser (billion laughs)
+    if b"<!ENTITY" in data:
+        raise RuntimeError(translate("VInlay", "SVG files with entity declarations (<!ENTITY>) are not supported."))
+    root = ET.fromstring(data)
     warn = []
 
     def L(v):

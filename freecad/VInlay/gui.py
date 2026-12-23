@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Copyright (c) 2026 Dorian Gaensslen
-# gui.py - Dialog und Darstellung fuer das V-Inlay-Add-on (wird erst beim ersten Aufruf geladen)
+# gui.py - dialog and view provider of the V-Inlay add-on (only loaded when the command is first used)
 import json
 import math
 import os
@@ -10,7 +10,7 @@ import FreeCAD as App
 from shapely import affinity
 import FreeCADGui as Gui
 
-from .core import (translate, DEFAULTS, estimate_times, chipload, chipload_range,
+from .core import (translate, _log_ignored, finish_export, discard_export, params_damaged, DEFAULTS, estimate_times, chipload, chipload_range,
                         detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems,
                         effective, fit_from_play, fit_from_gap, tip_from_groove, make_groove_job,
@@ -20,7 +20,7 @@ ICON = os.path.join(os.path.dirname(__file__), "resources", "icons", "VInlay.svg
 
 
 # =========================================================================
-# Querschnittsskizze (live, zeigt welche Parameter was veraendern)
+# Cross-section sketch (live, shows which parameter changes what)
 # =========================================================================
 def _sketch_class():
     from PySide import QtCore, QtGui, QtWidgets
@@ -29,7 +29,7 @@ def _sketch_class():
     WOOD_BASE, WOOD_BASE_LINE = QtGui.QColor(232, 196, 138), QtGui.QColor(122, 85, 35)
     WOOD_PLUG, WOOD_PLUG_LINE = QtGui.QColor(138, 90, 43), QtGui.QColor(74, 46, 16)
 
-    # welches Eingabefeld welche Masse in der Skizze betrifft
+    # which input field affects which dimensions in the sketch
     AFFECTS = {
         "depth": {"D", "t"}, "glue_gap": {"g", "t", "h"}, "surface_gap": {"s", "h"},
         "fit_adjust": {"o", "fit"}, "vbit_angle": {"a", "o"}, "vbit_tip": {"tip"},
@@ -65,7 +65,7 @@ def _sketch_class():
         def hl(self, tag):
             return tag in AFFECTS.get(self.focus, set())
 
-        # ---- Zeichenhilfen
+        # ---- Drawing helpers
         def _pen(self, color, w=1.0, style=QtCore.Qt.SolidLine):
             pen = QtGui.QPen(color, w, style)
             pen.setCapStyle(QtCore.Qt.FlatCap)
@@ -114,7 +114,7 @@ def _sketch_class():
             f.setBold(False)
             qp.setFont(f)
 
-        # ---- Geometrie (gemeinsam fuer Zeichnen und Platzieren der Eingabefelder)
+        # ---- Geometry (shared by drawing and placing the input fields)
         def _compute(self):
             self.G = None
             if not self.p or not self.d:
@@ -150,7 +150,7 @@ def _sketch_class():
             return G["Wt"] / 2 - G["o"] + (G["t"] - z) * G["T"]
 
         def anchors(self):
-            """Ankerpunkte (Pixel) der Eingabefelder: (x, y, Leitlinie-Ziel oder None)."""
+            """Anchor points (pixels) of the input fields: (x, y, leader line target or None)."""
             G = self.G
             wb2 = G["Wb"] / 2
             xr = self.X(wb2) + 14
@@ -175,7 +175,7 @@ def _sketch_class():
             widget.show()
 
         def add_side(self, tag, widget):
-            """Zusaetzliches Bedienelement rechts neben dem Eingabefeld tag (z.B. ein Knopf)."""
+            """Additional control to the right of the input field tag (e.g. a button)."""
             widget.setParent(self)
             self.side[tag] = widget
             widget.show()
@@ -216,7 +216,7 @@ def _sketch_class():
             X, Y, hp, hs = self.X, self.Y, self.hp, self.hs
             P = lambda x, y: QtCore.QPointF(X(x), Y(y))
 
-            # Grundholz mit Tasche
+            # base board with pocket
             base = [P(-Wb / 2, 0), P(-Wt / 2, 0), P(-hp(D), D), P(hp(D), D), P(Wt / 2, 0), P(Wb / 2, 0),
                     P(Wb / 2, below), P(-Wb / 2, below)]
             qp.setPen(self._pen(WOOD_BASE_LINE, 1.2))
@@ -230,24 +230,24 @@ def _sketch_class():
                 qp.setPen(QtCore.Qt.NoPen)
                 qp.setBrush(gap_col)
                 qp.drawPolygon(QtGui.QPolygonF(poly))
-            # Stempel (umgedreht) mit Brett
+            # plug (upside down) with board
             plug = [P(-Wb / 2, -s_ - board), P(Wb / 2, -s_ - board), P(Wb / 2, -s_), P(hs(-s_), -s_),
                     P(hs(t), t), P(-hs(t), t), P(-hs(-s_), -s_), P(-Wb / 2, -s_)]
             qp.setPen(self._pen(ACCENT if self.hl("o") else WOOD_PLUG_LINE, 2.0 if self.hl("o") else 1.2))
             qp.setBrush(WOOD_PLUG)
             qp.drawPolygon(QtGui.QPolygonF(plug))
-            # Logo-Kontur (Taschenkante oben)
+            # logo outline (pocket edge at the top)
             qp.setPen(self._pen(self.muted, 1, QtCore.Qt.DashLine))
             for sx in (-1, 1):
                 qp.drawLine(P(sx * Wt / 2, -s_ - board * 0.3), P(sx * Wt / 2, t + 0.15 * D))
-            # V-Winkel
+            # V angle
             col = ACCENT if self.hl("a") else self.fg
             qp.setPen(self._pen(col, 2.0 if self.hl("a") else 1.0))
             r = G["r"]
             ang = math.degrees(math.atan(G["T"]))
             qp.setBrush(QtCore.Qt.NoBrush)
             qp.drawArc(QtCore.QRectF(X(Wt / 2) - r, Y(0) - r, 2 * r, 2 * r), -90 * 16, int(-ang * 16))
-            # Masse
+            # dimensions
             xr = X(Wb / 2) + 14
             self._vdim(qp, xr, Y(-s_), Y(0), "s")
             self._vdim(qp, xr, Y(0), Y(D), "D")
@@ -258,7 +258,7 @@ def _sketch_class():
             self._hdim(qp, Y(t) + 2, X(hs(t)), X(Wt / 2), "o")
             if self.hl("tip"):
                 self._hdim(qp, Y(D) + 12, X(-hp(D)), X(hp(D)), "tip")
-            # Leitlinien und Namen der Eingabefelder
+            # leader lines and names of the input fields
             fm = qp.fontMetrics()
             for tag, (x, y, target) in self.anchors().items():
                 if tag not in self.inputs:
@@ -282,7 +282,7 @@ def _sketch_class():
                     qp.drawText(QtCore.QPointF(gx + (w.width() - tw) / 2, gy - 4 if target is None or target[1] < gy else gy + w.height() + 14), label)
                     f.setBold(False)
                     qp.setFont(f)
-            # Teile beschriften
+            # label the parts
             qp.setPen(self.fg)
             qp.drawText(P(-Wb / 2 + 0.3, -s_ - board / 2 + 0.15), translate("VInlay", "Plug (flipped)"))
             qp.drawText(P(-Wb / 2 + 0.3, below - 0.3), translate("VInlay", "Base board"))
@@ -295,7 +295,7 @@ SKETCH_AFFECTS, SKETCH_ACCENT = {}, None
 
 
 # =========================================================================
-# Draufsicht-Skizze: Ausraeumrand und Eckenradius
+# Top view sketch: clearing margin and corner radius
 # =========================================================================
 def _top_sketch_class():
     from PySide import QtCore, QtGui, QtWidgets
@@ -305,19 +305,19 @@ def _top_sketch_class():
     CLEARED = QtGui.QColor(196, 150, 100)
 
     class TopSketch(QtWidgets.QWidget):
-        """Stempelbrett von oben, massstaeblich: echtes Logo (gespiegelt), Ausraeumflaeche, Brett."""
+        """Plug board from above, to scale: real logo (mirrored), clearing area, board."""
 
         def __init__(self, parent=None):
             super().__init__(parent)
             self.setMinimumSize(440, 330)
             self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
             self.p = self.d = None
-            self.geom = None          # shapely-Geometrie des Logos (Originalmassstab)
-            self._cache = None        # (Schluessel, Pfad in mm)
+            self.geom = None          # shapely geometry of the logo (original scale)
+            self._cache = None        # (key, path in mm)
             self.focus = None
             self.inputs = {}
             self.L = None
-            self.changes = ([], [])   # (weggeschnitten, gefuellt) in mm, zentriert, ungespiegelt
+            self.changes = ([], [])   # (cut away, filled) in mm, centred, not mirrored
 
         def set_changes(self, cut, fill):
             self.changes = (cut, fill)
@@ -347,7 +347,7 @@ def _top_sketch_class():
             self._layout()
             super().resizeEvent(ev)
 
-        # ---- Logo als Pfad (mm, zentriert, gespiegelt wie der Stempel)
+        # ---- Logo as a path (mm, centred, mirrored like the plug)
         def _logo_mm(self):
             if self.p is None:
                 return None
@@ -365,7 +365,7 @@ def _top_sketch_class():
             k = min(area.width() / tw, area.height() / th)
             cx, cy = area.left() + area.width() / 2, area.top() + area.height() / 2
             R = lambda w, h: QtCore.QRectF(cx - w * k / 2, cy - h * k / 2, w * k, h * k)
-            # Ecke fuer die Lupe: aeusserster Punkt unten links der groessten Kontur
+            # corner for the magnifier: outermost bottom left point of the largest outline
             area_of = lambda r: abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(r, r[1:] + r[:1]))) / 2
             big = max(polys, key=lambda pr: area_of(pr[0]))
             cxm, cym = min(big[0], key=lambda c: c[0] + c[1])
@@ -411,7 +411,7 @@ def _top_sketch_class():
             qp.setPen(self._pen(PLUG_LINE, 0.8))
             qp.setBrush(PLUG)
             qp.drawPath(path)
-            # Zu feine Stellen: rot = wird weggeschnitten, blau = Luecke wird gefuellt (gespiegelt wie der Stempel)
+            # too fine spots: red = cut away, blue = gap is filled (mirrored like the plug)
             for geoms, col in ((self.changes[0], QtGui.QColor(220, 30, 30)), (self.changes[1], QtGui.QColor(30, 90, 220))):
                 for q in geoms:
                     pp = QtGui.QPainterPath()
@@ -428,7 +428,7 @@ def _top_sketch_class():
                     qp.setBrush(QtCore.Qt.NoBrush)
                     qp.drawEllipse(QtCore.QPointF(cx - ctr.x * k, cy - ctr.y * k), 7, 7)
             f = qp.font()
-            # Lupe auf eine Ecke im Logo
+            # magnifier on a corner of the logo
             zc, zr = L["zc"], L["zr"]
             corner = L["corner"]
             qp.setPen(self._pen(ACCENT if hl_r else muted, 1, QtCore.Qt.DotLine))
@@ -479,13 +479,27 @@ def _top_sketch_class():
 
 
 # =========================================================================
-# Rohteil-Skizze: Draufsicht und Vorderansicht fuer Grundholz und Stempelbrett
+# Stock sketch: top view and front view of base board and plug board
 # =========================================================================
 _LOGO_CACHE = {}
+_LOGO_CACHE_MAX = 24
+
+
+def geom_key(g):
+    """Fingerprint of a geometry for caches (id() can be reused by Python for a new object)."""
+    if g is None:
+        return None
+    return (g.geom_type, round(g.area, 6), tuple(round(v, 6) for v in g.bounds), len(getattr(g, "geoms", [g])))
+
+
+def _cache_put(key, value):
+    if len(_LOGO_CACHE) >= _LOGO_CACHE_MAX:
+        _LOGO_CACHE.pop(next(iter(_LOGO_CACHE)))
+    _LOGO_CACHE[key] = value
 
 
 def _placeholder(mirror):
-    """Schriftzug INLAY aus Blockbuchstaben als Platzhalter (120 mm breit), solange kein Logo geladen ist."""
+    """Lettering INLAY in block letters as a placeholder (120 mm wide) while no logo is loaded."""
     key = ("INLAY", mirror)
     if key in _LOGO_CACHE:
         return _LOGO_CACHE[key]
@@ -527,12 +541,12 @@ def _placeholder(mirror):
 
 
 def logo_polys(geom, width, mirror):
-    """Logo-Konturen in mm (zentriert, y nach oben), optional gespiegelt. Platzhalter INLAY ohne Geometrie."""
+    """Logo outlines in mm (centred, y up), optionally mirrored. Placeholder INLAY without geometry."""
     if geom is None or geom.is_empty:
         return _placeholder(mirror)
     x0, y0, x1, y1 = geom.bounds
     sc = width / (x1 - x0) if width > 0 else 1.0
-    key = (id(geom), round(sc, 6), mirror)
+    key = (geom_key(geom), round(sc, 6), mirror)
     if key in _LOGO_CACHE:
         return _LOGO_CACHE[key]
     g = affinity.scale(affinity.translate(geom, -(x0 + x1) / 2, -(y0 + y1) / 2), -sc if mirror else sc, sc, origin=(0, 0))
@@ -540,7 +554,7 @@ def logo_polys(geom, width, mirror):
     polys = [[list(q.exterior.coords)] + [list(r.coords) for r in q.interiors]
              for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and not q.is_empty]
     res = (polys, (x1 - x0) * sc, (y1 - y0) * sc)
-    _LOGO_CACHE[key] = res
+    _cache_put(key, res)
     return res
 
 
@@ -697,7 +711,7 @@ def _stock_sketch_class():
                 qp.drawText(QtCore.QPointF(10, r["y0"] + 32),
                             translate("VInlay", "Margin = wood around the logo, the logo is cut as a pocket") if clear_m is None else
                             translate("VInlay", "grid = saw zone (milled down), dash-dot = saw line"))
-                # Draufsicht
+                # top view
                 qp.setPen(self._pen(ACCENT if hm else line, 2 if hm else 1.2))
                 qp.setBrush(fill)
                 qp.drawRect(board)
@@ -706,7 +720,7 @@ def _stock_sketch_class():
                     qp.setPen(self._pen(line, 1))
                     qp.setBrush(recess)
                     qp.drawRect(QtCore.QRectF(cx - cw * k / 2, cy - ch * k / 2, cw * k, ch * k))
-                    # Raster nur in der Saegezone: Ring zwischen Logo-Rechteck und Rand der abgefraesten Flaeche
+                    # grid only in the saw zone: ring between the logo rectangle and the edge of the milled-down area
                     sdist = (pin_offset(p) + p["pin_d"] / 2 + clear_m) / 2 if pins else clear_m / 2
                     saw = QtCore.QRectF(cx - cw * k / 2, cy - ch * k / 2, cw * k, ch * k)
                     ring = QtGui.QPainterPath()
@@ -735,12 +749,12 @@ def _stock_sketch_class():
                 qp.drawPath(self._path(polys, cx, cy, k))
                 if clear_m is not None:
                     hs = self.focus == "sz"
-                    # Saegelinie: Mitte der Saegezone, mit Positionsloechern zwischen Loch und Zonenrand
+                    # saw line: middle of the saw zone, with positioning holes between hole and zone edge
                     sw, sh = L["lw"] + 2 * sdist, L["lh"] + 2 * sdist
                     qp.setBrush(QtCore.Qt.NoBrush)
                     qp.setPen(self._pen(fg, 1, QtCore.Qt.DashDotLine))
                     qp.drawRect(QtCore.QRectF(cx - sw * k / 2, cy - sh * k / 2, sw * k, sh * k))
-                    # Mass Saegezone: Logo-Kante bis Ende der abgefraesten Flaeche (oben rechts)
+                    # dimension saw zone: logo edge to the end of the milled-down area (top right)
                     xl, xc = cx + L["lw"] * k / 2, cx + (L["lw"] / 2 + clear_m) * k
                     ys = cy - L["lh"] * k / 2 + 6
                     col = ACCENT if hs else fg
@@ -755,7 +769,7 @@ def _stock_sketch_class():
                         qp.setPen(col)
                         qp.drawText(QtCore.QPointF(L["xin"] + 16 - qp.fontMetrics().horizontalAdvance(translate("VInlay", "Saw zone")),
                                                    wi.y() + 17), translate("VInlay", "Saw zone"))
-                # Positionsloecher (Stempel gespiegelt, er liegt beim Verleimen umgedreht auf dem Grundholz)
+                # positioning holes (plug mirrored, it lies upside down on the base board when gluing)
                 hp = self.focus == "pin"
                 front_holes = []
                 for px, py in pins:
@@ -768,7 +782,7 @@ def _stock_sketch_class():
                     z_top = 0.0 if clear_m is None else depth
                     hd = min(p["pin_depth"] + z_top, r["th"]) - z_top
                     front_holes.append(QtCore.QRectF(cx + px * k - rr, front.top() + z_top * kv, 2 * rr, max(1.0, hd * kv)))
-                # Mass Rand: von der Brettkante zum Logo bzw. zur Ausraeumflaeche (unten rechts)
+                # dimension margin: from the board edge to the logo or the clearing area (bottom right)
                 inner_w = L["lw"] + (2 * clear_m if clear_m is not None else 0)
                 inner_h = L["lh"] + (2 * clear_m if clear_m is not None else 0)
                 x_in, y_in = cx + inner_w * k / 2, cy + inner_h * k / 2
@@ -784,7 +798,7 @@ def _stock_sketch_class():
                     qp.setPen(col)
                     lab = translate("VInlay", "Margin") if clear_m is None else translate("VInlay", "Clamping margin")
                     qp.drawText(QtCore.QPointF(L["xin"] + 16 - qp.fontMetrics().horizontalAdvance(lab), wi.y() + 17), lab)
-                # Vorderansicht (Dicke ueberhoeht)
+                # front view (thickness exaggerated)
                 qp.setPen(self._pen(ACCENT if ht else line, 2 if ht else 1.2))
                 qp.setBrush(fill)
                 qp.drawRect(front)
@@ -816,7 +830,7 @@ def _stock_sketch_class():
                     qp.drawText(QtCore.QPointF(L["xin"] + 16 - qp.fontMetrics().horizontalAdvance(translate("VInlay", "Thickness")), wi.y() + 17), translate("VInlay", "Thickness"))
                 qp.setPen(muted)
                 qp.drawText(QtCore.QPointF(front.left(), front.bottom() + 14), translate("VInlay", "Front view (thickness exaggerated)"))
-                # Nullpunkt
+                # origin
                 corner = p.get("origin", "center") == "corner"
                 o = QtCore.QPointF(board.left(), board.bottom()) if corner else QtCore.QPointF(cx, cy)
                 self._zero(qp, o, "X0 Y0", corner)
@@ -828,15 +842,15 @@ def _stock_sketch_class():
 
 
 # =========================================================================
-# Skizze Ausraeumen: wer fraest was in der Tasche
+# Clearing sketch: which cutter mills what in the pocket
 # =========================================================================
 def _clear_sketch_class():
     from PySide import QtCore, QtGui, QtWidgets
 
     ACCENT = QtGui.QColor(232, 89, 12)
     BASE, BASE_LINE = QtGui.QColor(232, 196, 138), QtGui.QColor(122, 85, 35)
-    EM = QtGui.QColor(114, 159, 207)     # Schaftfraeser (blau wie in den CAM-Symbolen)
-    VB = QtGui.QColor(245, 160, 90)      # V-Bit
+    EM = QtGui.QColor(114, 159, 207)     # end mill (blue as in the CAM icons)
+    VB = QtGui.QColor(245, 160, 90)      # V-bit
     EM_PATH = QtGui.QColor(32, 74, 135)
     VB_PATH = QtGui.QColor(166, 64, 0)
     STEEL, STEEL_LINE = QtGui.QColor(211, 215, 207), QtGui.QColor(46, 52, 54)
@@ -890,13 +904,13 @@ def _clear_sketch_class():
             use = bool(p["use_clear"])
             cd = max(0.5, p["clear_d"])
             stock = d["stock_f"]
-            # Beispiel-Tasche von oben in festen mm (unabhaengig vom Fraeser), damit man sieht,
-            # wie ein anderer Fraeserdurchmesser die Aufteilung veraendert
+            # example pocket from above in fixed mm (independent of the cutter), so that one sees
+            # how another cutter diameter changes the split
             region = box(0, 0, 22, 12)
-            region = region.union(box(21.6, 4.6, 34, 7.6))                    # Kanal 3 mm
-            region = region.union(Polygon([(6.4, 11.6), (11.2, 11.6), (7.6, 17.6)]))   # spitze Ecke
-            region = region.union(box(-10, 1.2, 0.4, 3.2))                    # Kanal 2 mm
-            # wie im echten Logo: Ecken mit dem Eckenradius gerundet (Oeffnen), sonst kaeme der V-Bit nicht hin
+            region = region.union(box(21.6, 4.6, 34, 7.6))                    # channel 3 mm
+            region = region.union(Polygon([(6.4, 11.6), (11.2, 11.6), (7.6, 17.6)]))   # pointed corner
+            region = region.union(box(-10, 1.2, 0.4, 3.2))                    # channel 2 mm
+            # as in the real logo: corners rounded with the corner radius (opening), otherwise the V-bit would not get there
             r = d["corner_r"]
             region = region.buffer(-r, join_style=1).buffer(r, join_style=1)
             wD = d["wD"]
@@ -921,7 +935,7 @@ def _clear_sketch_class():
                     i += 1
                 return out
 
-            # Bahnen Schaftfraeser (Mitte) und V-Bit (Mitte, nur dort, wo er fraesen muss)
+            # paths of the end mill (centre) and the V-bit (centre, only where it has to cut)
             em_paths = rings(region, stock + cd / 2, so_c) if use else []
             vzone = region.difference(reached).buffer(0.5 * wD) if use else region.buffer(1.0)
             v_paths = []
@@ -951,7 +965,7 @@ def _clear_sketch_class():
                     for g in geom.geoms:
                         lines(g, path)
 
-            # Holz und Tasche (Flaechen hell, damit die Bahnen gut sichtbar sind)
+            # wood and pocket (light areas, so that the paths are easy to see)
             qp.setPen(self._pen(BASE_LINE, 1))
             qp.setBrush(BASE)
             qp.drawRect(QtCore.QRectF(X(minx), Y(maxy), (maxx - minx) * k, (maxy - miny) * k))
@@ -964,7 +978,7 @@ def _clear_sketch_class():
             qp.setPen(self._pen(BASE_LINE, 1.2))
             qp.setBrush(QtCore.Qt.NoBrush)
             qp.drawPath(self._qpath(region, X, Y))
-            # Bahnen
+            # paths
             pv, pe = QtGui.QPainterPath(), QtGui.QPainterPath()
             for g in v_paths:
                 lines(g, pv)
@@ -974,7 +988,7 @@ def _clear_sketch_class():
             qp.drawPath(pe)
             qp.setPen(self._pen(VB_PATH, 0.9))
             qp.drawPath(pv)
-            # Fraeser in Position
+            # cutters in position
             hl = self.focus == "clear_d"
             if use and not core.is_empty:
                 cx, cy = core.bounds[0], core.bounds[1]
@@ -985,12 +999,12 @@ def _clear_sketch_class():
                 qp.setPen(ACCENT if hl else fg)
                 qp.drawText(QtCore.QPointF(X(minx) + 4, Y(miny) - 5), translate("VInlay", "End mill Ø {d:g} mm").format(d=cd))
             self._n = (len(em_paths), len(v_paths))
-            # Beschriftungen
+            # labels
             qp.setPen(fg)
             qp.drawText(QtCore.QPointF(X(25), Y(4.6) + 14), translate("VInlay", "Channel 3 mm"))
             qp.drawText(QtCore.QPointF(X(-9.5), Y(1.2) + 14), translate("VInlay", "Channel 2 mm"))
             qp.drawText(QtCore.QPointF(X(10.4), Y(16)), translate("VInlay", "sharp corner"))
-            # Legende
+            # legend
             y = H - bottom + 16
             items = ([(EM_PATH, 1.4, translate("VInlay", "End mill ({so:.0f} % stepover)").format(so=p['stepover_c']))] if use else []) + \
                     [(VB_PATH, 0.9, translate("VInlay", "V-bit ({so:.0f} % stepover)").format(so=d['stepover_v']))]
@@ -1013,7 +1027,7 @@ def _clear_sketch_class():
 
 
 # =========================================================================
-# Passung messen und korrigieren (Assistent)
+# Measure and correct the fit (assistant)
 # =========================================================================
 def _fit_assistant_class():
     from PySide import QtCore, QtGui, QtWidgets
@@ -1024,7 +1038,7 @@ def _fit_assistant_class():
     P = QtCore.QPointF
 
     def case_pixmap(case):
-        """Mini-Querschnitt: Grundholz mit Tasche, darauf der umgedrehte Stempel."""
+        """Mini cross-section: base board with pocket, the upside-down plug on it."""
         pm = QtGui.QPixmap(300, 144)
         pm.setDevicePixelRatio(2.0)
         pm.fill(QtCore.Qt.transparent)
@@ -1096,7 +1110,7 @@ def _fit_assistant_class():
                 super().keyPressEvent(ev)
 
     class GrooveSketch(QtWidgets.QWidget):
-        """Querschnitt der Testnut (ueberhoeht)."""
+        """Cross-section of the test groove (exaggerated)."""
 
         def __init__(self, depth):
             super().__init__()
@@ -1128,7 +1142,7 @@ def _fit_assistant_class():
             qp.end()
 
     class MeasureSketch(QtWidgets.QWidget):
-        """Draufsicht: Stempelbrett mit zwei Haenden gleichmaessig schieben, in der Mitte der Kante messen."""
+        """Top view: push the plug board evenly with two hands, measure in the middle of the edge."""
 
         def __init__(self):
             super().__init__()
@@ -1136,7 +1150,7 @@ def _fit_assistant_class():
 
         @staticmethod
         def _hand(qp, cx, tip, d, thumb=1):
-            """Schematische Hand, Finger zeigen in Richtung d (-1 = nach oben, +1 = nach unten), Fingerspitzen bei tip, Daumen rechts (thumb=1) oder links (-1)."""
+            """Schematic hand, fingers point in direction d (-1 = up, +1 = down), fingertips at tip, thumb on the right (thumb=1) or left (-1)."""
             qp.setPen(QtGui.QPen(QtGui.QColor(110, 110, 110), 1))
             qp.setBrush(QtGui.QColor(236, 214, 196))
             fl = (15, 18, 17, 13)
@@ -1169,7 +1183,7 @@ def _fit_assistant_class():
             qp.setPen(QtGui.QPen(PLUG_L, 1))
             qp.setBrush(PLUG)
             qp.drawRect(QtCore.QRectF(ox + 35, py, 270, 56))
-            # linke Hand: Daumen rechts, Pfeil links; rechte Hand: Daumen links, Pfeil rechts
+            # left hand: thumb on the right, arrow on the left; right hand: thumb on the left, arrow on the right
             for hx, th in ((ox + 70, 1), (ox + 270, -1)):
                 ax = hx - 24 * th
                 if d < 0:
@@ -1250,7 +1264,7 @@ def _fit_assistant_class():
             lab.setFont(f)
             return lab
 
-        # ----- Wie sitzt der Stempel?
+        # ----- How does the plug sit?
         def _tab_fit(self):
             w = QtWidgets.QWidget()
             v = QtWidgets.QVBoxLayout(w)
@@ -1271,7 +1285,7 @@ def _fit_assistant_class():
             v.addLayout(row)
             v.addWidget(self._h(translate("VInlay", "2. Measure")))
             self.stack = QtWidgets.QStackedWidget()
-            # Spiel
+            # play
             pg = QtWidgets.QWidget()
             pl = QtWidgets.QVBoxLayout(pg)
             pl.setContentsMargins(0, 0, 0, 0)
@@ -1297,7 +1311,7 @@ def _fit_assistant_class():
             pl.addLayout(prow)
             pl.addStretch(1)
             self.stack.addWidget(pg)
-            # Spalt am Rand
+            # gap at the rim
             pg = QtWidgets.QWidget()
             pl = QtWidgets.QVBoxLayout(pg)
             pl.setContentsMargins(0, 0, 0, 0)
@@ -1314,7 +1328,7 @@ def _fit_assistant_class():
             pl.addWidget(self.sp_gap, 0, QtCore.Qt.AlignLeft)
             pl.addStretch(1)
             self.stack.addWidget(pg)
-            # klemmt
+            # jams
             lab = QtWidgets.QLabel(translate("VInlay", "Nothing to measure. The plug is made smaller in small steps: +{st:.2f} mm per try. Tip: first check the tip under \"Measure V-bit\".").format(st=FIT_STEP))
             lab.setWordWrap(True)
             lab.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
@@ -1391,7 +1405,7 @@ def _fit_assistant_class():
             self.lb_e2.setText(e2)
             self.lb_fx.setText(fx)
 
-        # ----- V-Bit vermessen
+        # ----- Measure the V-bit
         def _tab_tip(self):
             w = QtWidgets.QWidget()
             h = QtWidgets.QHBoxLayout(w)
@@ -1475,7 +1489,7 @@ def _fit_assistant_class():
             doc.commitTransaction()
             QtWidgets.QMessageBox.information(self, "V-Inlay", translate("VInlay", "The job \"{job}\" was created. Post-process it like the inlay jobs. Origin: front left corner of the scrap piece, Z0 on its surface.").format(job=job.Label))
 
-        # ----- Abschluss
+        # ----- Buttons
         def _tab_changed(self, i):
             self.ck_only.setVisible(i == 0)
             self.bok.setText(translate("VInlay", "Apply") if i == 0 else translate("VInlay", "Apply tip"))
@@ -1511,7 +1525,8 @@ def save_prefs(p):
     App.ParamGet(PREF_PATH).SetString("last", json.dumps({k: p[k] for k in DEFAULTS if k in p}))
 
 
-def make_dialog(params=None, update=False):
+def make_dialog(params=None, update=False, svg_fallback=None):
+    """svg_fallback: copy of the SVG stored in the document, shown when the original file is missing."""
     from PySide import QtCore, QtWidgets
 
     class VInlayDialog(QtWidgets.QDialog):
@@ -1522,7 +1537,7 @@ def make_dialog(params=None, update=False):
             self.vlib = library_tools("vbit")
             self.elib = library_tools("endmill")
             self.chip, self.chip_hint, self._chip_busy = {}, {}, False
-            self.chip_target = {}      # sfx -> (Zahnvorschub, aus Bibliothek?)
+            self.chip_target = {}      # sfx -> (chip load, from the library?)
             self.w = {}
             lay = QtWidgets.QVBoxLayout(self)
             top = QtWidgets.QHBoxLayout()
@@ -1568,7 +1583,7 @@ def make_dialog(params=None, update=False):
                 self.reset()
 
         def _legend(self):
-            """Eingabefelder direkt an den Massen der Skizze, berechnete Werte rechts daneben."""
+            """Input fields right at the dimensions of the sketch, computed values next to it on the right."""
             inputs = [
                 ("D", "depth", (0.2, 20, 2, 0.1, "mm"), False, ""),
                 ("s", "surface_gap", (0, 10, 2, 0.05, "mm"), False, ""),
@@ -1606,7 +1621,7 @@ def make_dialog(params=None, update=False):
             self.btn_fit.setToolTip(translate("VInlay", "Plug too loose or too tight? Measure it and let the add-on compute the fit adjustment. The tip of the V-bit can be measured there as well."))
             self.btn_fit.clicked.connect(self._open_fit_assistant)
             self.sketch.add_side("fit", self.btn_fit)
-            # berechnete Werte
+            # computed values
             box = QtWidgets.QWidget()
             box.setFixedWidth(250)
             outer = QtWidgets.QVBoxLayout(box)
@@ -1662,7 +1677,7 @@ def make_dialog(params=None, update=False):
                 if isinstance(val, QtWidgets.QLabel):
                     val.setStyleSheet(st)
 
-        # ---------- Bausteine
+        # ---------- Building blocks
         def _spin(self, key, lo, hi, dec, step, suffix="", special=None):
             s = QtWidgets.QDoubleSpinBox()
             s.setRange(lo, hi)
@@ -1752,7 +1767,7 @@ def make_dialog(params=None, update=False):
             f.addRow(self.lb_detail)
             return w
 
-        # Werkzeuggruppen: kind -> (Kombi-Schluessel, Durchmesser-Schluessel, Suffix der Schnittwerte)
+        # tool groups: kind -> (combo key, diameter key, suffix of the cutting values)
         TOOL_KEYS = {"vbit": ("vbit_combo", None, "v"), "endmill": ("clear_combo", "clear_d", "c"),
                      "endmill_m": ("clear_m_combo", "clear_d_m", "cm")}
 
@@ -1786,7 +1801,7 @@ def make_dialog(params=None, update=False):
             fd = self._spin("feed_" + sfx, 1, 20000, 0, 50, "mm/min")
             fd.valueChanged.connect(lambda _=None, x=sfx: self._feed_edited(x))
             f.addRow(translate("VInlay", "Feed rate"), fd)
-            # Zahnvorschub: aus Vorschub berechnet; Eingabe setzt den Vorschub
+            # chip load: computed from the feed; entering it sets the feed
             ch = QtWidgets.QDoubleSpinBox()
             ch.setRange(0, 2)
             ch.setDecimals(3)
@@ -1810,7 +1825,7 @@ def make_dialog(params=None, update=False):
             return g
 
         def _chip_edited(self, sfx, v):
-            """Zahnvorschub eingegeben: bleibt fest, der Vorschub folgt Drehzahl und Schneiden."""
+            """Chip load entered: stays fixed, the feed follows spindle speed and flutes."""
             if self._chip_busy or v <= 0:
                 return
             self.chip_target[sfx] = (v, False)
@@ -1830,7 +1845,7 @@ def make_dialog(params=None, update=False):
                 self.update_info()
 
         def _feed_edited(self, sfx):
-            # Vorschub von Hand geaendert: dann gilt er, nicht mehr der feste Zahnvorschub
+            # feed changed by hand: then it counts, no longer the fixed chip load
             if not getattr(self, "_auto_feed", False) and not getattr(self, "_loading", False):
                 self.chip_target.pop(sfx, None)
 
@@ -1950,7 +1965,7 @@ def make_dialog(params=None, update=False):
             try:
                 p = effective(self.values())
                 d = derive(p)
-                key = (id(g), round(p["width"], 3), round(d["corner_r"], 4), round(p["vbit_tip"], 4),
+                key = (geom_key(g), round(p["width"], 3), round(d["corner_r"], 4), round(p["vbit_tip"], 4),
                        round(p["depth"], 4), round(d["h"], 4))
                 if getattr(self, "_detail_key", None) != key:
                     self._detail_key = key
@@ -1963,7 +1978,7 @@ def make_dialog(params=None, update=False):
             self._show_details()
 
         def _start_hint(self, key, g, p, d):
-            """Noetige Groesse / V-Bit im Hintergrund suchen (dauert ein paar Sekunden)."""
+            """Searches the required size / V-bit in the background (takes a few seconds)."""
             import threading
             box_ = {}
 
@@ -1976,6 +1991,8 @@ def make_dialog(params=None, update=False):
             th.start()
 
             def poll():
+                if getattr(self, "_closed", False):
+                    return
                 if th.is_alive():
                     QtCore.QTimer.singleShot(200, poll)
                 elif getattr(self, "_detail_key", None) == key:
@@ -2038,7 +2055,7 @@ def make_dialog(params=None, update=False):
                         "corner_r", "male_margin", "clear_d", "feed_c", "stepover_c", "stepdown_c", "clear_same",
                         "clear_d_m", "feed_cm", "stepover_cm", "stepdown_cm",
                         "feed_v", "stepover_v", "stepdown_v")
-                key = (id(g),) + tuple(round(float(p[k]), 4) for k in keys)
+                key = (geom_key(g),) + tuple(round(float(p[k]), 4) for k in keys)
                 if self._est_cache[0] != key:
                     QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
                     try:
@@ -2119,7 +2136,7 @@ def make_dialog(params=None, update=False):
             return w
 
         def _tab_boards(self):
-            """Zuschnitt der Bretter, Nullpunkt, Saegezone und Positionsloecher."""
+            """Cut sizes of the boards, origin, saw zone and positioning holes."""
             w = QtWidgets.QWidget()
             f = QtWidgets.QFormLayout(w)
             self.cb_origin = QtWidgets.QComboBox()
@@ -2144,7 +2161,7 @@ def make_dialog(params=None, update=False):
                     sp.setToolTip(tips[key])
                 self.stock.add_input(tag, sp)
             f.addRow(self.stock)
-            # Positionsloecher
+            # positioning holes
             f.addRow(QtWidgets.QLabel(translate("VInlay", "<b>Positioning holes</b>")))
             self.ck_pins = QtWidgets.QCheckBox(translate("VInlay", "Mill two positioning holes (for aligning when gluing, e.g. with dowels or drill bits)"))
             self.ck_pins.setToolTip(translate("VInlay", "Two holes diagonally outside the logo corners, on the base board and mirrored on the plug board. On the plug board they lie in the milled-down saw zone: saw off the clamping margin outside the holes."))
@@ -2185,15 +2202,7 @@ def make_dialog(params=None, update=False):
             self.row_out.setEnabled(on)
             self.ed_prefix.setEnabled(on)
 
-        def _pair(self, k1, k2):
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(self._spin(k1, 0, 500, 1, 5, "mm"))
-            row.addWidget(self._spin(k2, 1, 200, 1, 1, "mm"))
-            ww = QtWidgets.QWidget()
-            ww.setLayout(row)
-            return ww
-
-        # ---------- Logik
+        # ---------- Logic
         def tool_changed(self, kind):
             combo_key, diam_key, sfx = self.TOOL_KEYS[kind]
             lib = self.vlib if kind == "vbit" else self.elib
@@ -2214,7 +2223,7 @@ def make_dialog(params=None, update=False):
                 if pr and pr.get("Diameter"):
                     self.w[diam_key].setValue(pr["Diameter"])
             has_fl = bool(pr and pr.get("Flutes"))
-            self._auto_feed = True     # Schneidenzahl aus der Bibliothek: noch keinen Vorschub nachfuehren
+            self._auto_feed = True     # number of flutes from the library: do not adjust the feed yet
             try:
                 if has_fl:
                     self.w["flutes_" + sfx].setValue(pr["Flutes"])
@@ -2222,7 +2231,7 @@ def make_dialog(params=None, update=False):
                 self._auto_feed = False
             self.w["flutes_" + sfx].setEnabled(not has_fl)
             if pr and pr.get("Chipload") and not getattr(self, "_loading", False):
-                # Zahnvorschub aus der Werkzeugbibliothek: Vorschub = Zahnvorschub x Drehzahl x Schneiden
+                # chip load from the tool library: feed = chip load x spindle speed x flutes
                 self.chip_target[sfx] = (pr["Chipload"], True)
                 self._apply_chip_target(sfx)
             elif self.chip_target.get(sfx, (0, False))[1]:
@@ -2241,23 +2250,32 @@ def make_dialog(params=None, update=False):
             if d:
                 self.ed_out.setText(d)
 
+        def svg_file(self):
+            """The SVG to read: the chosen file, or the copy in the document if the file is missing."""
+            f = self.ed_svg.text().strip()
+            if not os.path.isfile(f) and svg_fallback and os.path.isfile(svg_fallback):
+                return svg_fallback
+            return f
+
         def show_size(self):
             try:
-                S, _ = read_svg(self.ed_svg.text())
+                S, _ = read_svg(self.svg_file())
                 if hasattr(self, "top"):
                     self.top.set_geometry(S)
                 if hasattr(self, "stock"):
                     self.stock.set_geometry(S)
                 x0, y0, x1, y1 = S.bounds
                 self.orig = (x1 - x0, y1 - y0)
-                self.lb_size.setText(translate("VInlay", "Original size {w:.1f} x {h:.1f} mm").format(w=x1 - x0, h=y1 - y0))
+                self.lb_size.setText(translate("VInlay", "Original size {w:.1f} x {h:.1f} mm").format(w=x1 - x0, h=y1 - y0)
+                                     + (translate("VInlay", " (file missing, copy from the document)")
+                                        if self.svg_file() != self.ed_svg.text().strip() else ""))
             except Exception as e:
                 self.orig = None
                 self.lb_size.setText(translate("VInlay", "SVG not readable: {e}").format(e=e))
             self.update_info()
 
         def _orig(self):
-            """Originalgroesse (Breite, Hoehe) der SVG, falls bekannt und als Quelle gewaehlt."""
+            """Original size (width, height) of the SVG, if known and chosen as the source."""
             if hasattr(self, "rb_sel") and self.rb_sel.isChecked():
                 return None
             return getattr(self, "orig", None)
@@ -2292,7 +2310,7 @@ def make_dialog(params=None, update=False):
             if orig:
                 p["width"] = orig[0] * pct / 100.0
             elif abs(pct - 100.0) < 1e-9:
-                p["width"] = 0.0          # Originalgroesse (z.B. bei ausgewaehlten Objekten)
+                p["width"] = 0.0          # original size (e.g. for selected objects)
             p["use_clear"] = self.w["use_clear"].isChecked()
             p["vbit_id"] = self.w["vbit_combo"].currentData() or ""
             p["clear_id"] = self.w["clear_combo"].currentData() or ""
@@ -2373,7 +2391,7 @@ def make_dialog(params=None, update=False):
             p = dict(DEFAULTS, svg_path=self.ed_svg.text() if hasattr(self, "ed_svg") else "",
                      outdir=self.ed_out.text() if hasattr(self, "ed_out") else "",
                      name=self.ed_name.text() if hasattr(self, "ed_name") else "Inlay")
-            # Standard-Ausraeumfraeser: Bibliothekswerkzeug mit 4 mm, bevorzugt "Holz"
+            # default clearing tool: library tool with 4 mm, preferably "Holz" (wood)
             cands = [t for t in self.elib if t[2].get("Diameter") and abs(t[2]["Diameter"] - 4.0) < 0.01]
             cands.sort(key=lambda t: ("holz" not in t[1].lower(), t[1]))
             if cands:
@@ -2445,6 +2463,9 @@ def _run(params, setup=None):
     if App.ActiveDocument:
         App.ActiveDocument.commitTransaction()
     QtWidgets.QApplication.restoreOverrideCursor()
+    pending = res.get("export_pending")
+    if pending:
+        res["files"] = _confirm_export(pending, res)
     text = (translate("VInlay", "Logo {w:.1f} x {h:.1f} mm, computed in {s:.0f} s\n\n").format(w=res['size'][0], h=res['size'][1], s=res['seconds'])
             + summary_text(params, res["derived"]) + "\n\n" + "\n".join(res["report"])
             + (translate("VInlay", "\n\nNotes:\n") + "\n".join(res["warnings"]) if res["warnings"] else "")
@@ -2454,11 +2475,41 @@ def _run(params, setup=None):
     return res
 
 
+def _confirm_export(pending, res):
+    """Asks before G-code is written although the check found problems or files would be replaced."""
+    from PySide import QtWidgets
+    parts = []
+    if pending["check_bad"]:
+        parts.append(translate("VInlay", "The toolpath check found problems in: {jobs}").format(jobs=", ".join(pending["check_bad"])))
+    if pending["existing"]:
+        parts.append(translate("VInlay", "These files already exist and would be replaced:") + "\n"
+                     + "\n".join(os.path.basename(f) for f in pending["existing"]))
+    msg = "\n\n".join(parts) + "\n\n" + translate("VInlay", "Write the G-code anyway?")
+    ans = QtWidgets.QMessageBox.question(Gui.getMainWindow(), "V-Inlay", msg,
+                                         QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+    if ans == QtWidgets.QMessageBox.Yes:
+        return finish_export(pending)
+    discard_export(pending)
+    res["warnings"].append(translate("VInlay", "G-code was not written."))
+    return []
+
+
+def _close_dialog(dlg):
+    dlg._closed = True
+    dlg.deleteLater()
+
+
 def edit(setup):
-    dlg = make_dialog(get_params(setup), update=True)
-    if dlg.exec_():
-        return _run(dlg.values(), setup)
-    return None
+    from PySide import QtWidgets
+    if params_damaged(setup):
+        QtWidgets.QMessageBox.warning(Gui.getMainWindow(), "V-Inlay",
+                                      translate("VInlay", "The stored settings of this inlay cannot be read. The dialog shows the defaults; updating saves them."))
+    dlg = make_dialog(get_params(setup), update=True, svg_fallback=getattr(setup, "SvgFile", "") or None)
+    try:
+        values = dlg.values() if dlg.exec_() else None
+    finally:
+        _close_dialog(dlg)
+    return _run(values, setup) if values is not None else None
 
 
 class ViewProviderVInlay:
@@ -2467,7 +2518,7 @@ class ViewProviderVInlay:
 
     def attach(self, vobj):
         self.Object = vobj.Object
-        # aeltere Inlays: CAM-Darstellung der Jobs nachruesten (nach dem Laden des Dokuments)
+        # older inlays: add the CAM display of the jobs (after the document has loaded)
         from PySide import QtCore
         QtCore.QTimer.singleShot(500, self._fix_jobs)
 
@@ -2477,8 +2528,8 @@ class ViewProviderVInlay:
             for job in list(getattr(self.Object, "Jobs", []) or []):
                 if job and job.Document:
                     attach_gui(job)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - optional step, keep going
+            _log_ignored("CAM display of the jobs", e)
 
     def getIcon(self):
         return ICON
@@ -2522,12 +2573,16 @@ class ViewProviderVInlay:
 
 
 def run_create():
-    """Befehl "V-Inlay ...": Dialog zeigen und das Inlay anlegen (Dokument erst nach OK anlegen)."""
+    """Command "V-Inlay ...": shows the dialog and creates the inlay (creates the document only after OK)."""
     p = load_prefs()
     if Gui.Selection.getSelection():
         p["source"] = "selection"
     dlg = make_dialog(p)
-    if dlg.exec_():
+    try:
+        values = dlg.values() if dlg.exec_() else None
+    finally:
+        _close_dialog(dlg)
+    if values is not None:
         if App.ActiveDocument is None:
             App.newDocument("Inlay")
-        _run(dlg.values())
+        _run(values)
