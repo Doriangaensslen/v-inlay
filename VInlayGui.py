@@ -1127,6 +1127,74 @@ def _fit_assistant_class():
             qp.drawText(QtCore.QRectF(0, 172, 230, 20), QtCore.Qt.AlignCenter, translate("VInlay", "Tip"))
             qp.end()
 
+    class MeasureSketch(QtWidgets.QWidget):
+        """Draufsicht: Stempelbrett mit zwei Haenden gleichmaessig schieben, in der Mitte der Kante messen."""
+
+        def __init__(self):
+            super().__init__()
+            self.setFixedSize(700, 152)
+
+        @staticmethod
+        def _hand(qp, cx, tip, d):
+            """Schematische Hand, Finger zeigen in Richtung d (-1 = nach oben, +1 = nach unten), Fingerspitzen bei tip."""
+            qp.setPen(QtGui.QPen(QtGui.QColor(110, 110, 110), 1))
+            qp.setBrush(QtGui.QColor(236, 214, 196))
+            fl = (15, 18, 17, 13)
+            for i, L in enumerate(fl):
+                x = cx - 10.5 + i * 7
+                y0 = tip + (18 - L) if d < 0 else tip - 24
+                qp.drawRoundedRect(QtCore.QRectF(x - 3, y0, 6, L + 6), 3, 3)
+            py = tip + 14 if d < 0 else tip - 34
+            qp.drawRoundedRect(QtCore.QRectF(cx - 14, py, 28, 20), 7, 7)
+            ty = py + 4 if d < 0 else py + 6
+            qp.drawRoundedRect(QtCore.QRectF(cx + 10, ty, 12, 6), 3, 3)
+
+        @staticmethod
+        def _arrow(qp, x, y0, y1, col):
+            qp.setPen(QtGui.QPen(col, 2))
+            qp.drawLine(P(x, y0), P(x, y1))
+            s = 5 if y1 > y0 else -5
+            qp.drawLine(P(x, y1), P(x - 4, y1 - s))
+            qp.drawLine(P(x, y1), P(x + 4, y1 - s))
+
+        def _panel(self, qp, ox, d, title, tag):
+            fg = self.palette().color(QtGui.QPalette.WindowText)
+            qp.setPen(fg)
+            qp.drawText(QtCore.QRectF(ox, 0, 340, 16), QtCore.Qt.AlignLeft, title)
+            top = 22
+            qp.setPen(QtGui.QPen(BASE_L, 1))
+            qp.setBrush(BASE)
+            qp.drawRect(QtCore.QRectF(ox + 5, top, 330, 124))
+            py = top + 12 if d < 0 else top + 34
+            qp.setPen(QtGui.QPen(PLUG_L, 1))
+            qp.setBrush(PLUG)
+            qp.drawRect(QtCore.QRectF(ox + 35, py, 270, 56))
+            for hx in (ox + 70, ox + 270):
+                if d < 0:
+                    self._hand(qp, hx, py + 56 + 1, -1)
+                    self._arrow(qp, hx - 24, py + 56 + 30, py + 56 + 6, RED)
+                else:
+                    self._hand(qp, hx, py - 1, 1)
+                    self._arrow(qp, hx - 24, py - 30, py - 6, RED)
+            mx = ox + 170
+            qp.setPen(QtGui.QPen(BLUE, 1.5))
+            qp.drawLine(P(mx, top), P(mx, py))
+            qp.drawLine(P(mx - 6, top), P(mx + 6, top))
+            qp.drawLine(P(mx - 6, py), P(mx + 6, py))
+            f = qp.font()
+            f.setBold(True)
+            qp.setFont(f)
+            qp.drawText(QtCore.QRectF(mx + 8, top - 2, 30, py - top + 4), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft, tag)
+            f.setBold(False)
+            qp.setFont(f)
+
+        def paintEvent(self, ev):
+            qp = QtGui.QPainter(self)
+            qp.setRenderHint(QtGui.QPainter.Antialiasing)
+            self._panel(qp, 0, -1, translate("VInlay", "1. Push back evenly, measure a"), "a")
+            self._panel(qp, 360, 1, translate("VInlay", "2. Push forward evenly, measure b"), "b")
+            qp.end()
+
     def result_box():
         box = QtWidgets.QFrame()
         box.setObjectName("fitresult")
@@ -1146,7 +1214,7 @@ def _fit_assistant_class():
             self.only_male = False
             self.case = "loose"
             self.setWindowTitle(translate("VInlay", "V-Inlay - measure and correct the fit"))
-            self.resize(780, 600)
+            self.resize(780, 780)
             lay = QtWidgets.QVBoxLayout(self)
             self.tabs = QtWidgets.QTabWidget()
             lay.addWidget(self.tabs)
@@ -1208,6 +1276,11 @@ def _fit_assistant_class():
             lab = QtWidgets.QLabel(translate("VInlay", "Total play in X and in Y: push the plug board all the way to one side and to the other and measure the difference. Push it evenly at both ends so that it does not turn, and measure in the middle of the edge."))
             lab.setWordWrap(True)
             pl.addWidget(lab)
+            pl.addWidget(MeasureSketch(), 0, QtCore.Qt.AlignLeft)
+            cap = QtWidgets.QLabel(translate("VInlay", "Play Y = b - a, measured from the edge of the plug board to the edge of the base board. For X the same way: push at both short sides, measure in the middle of the short edge."))
+            cap.setWordWrap(True)
+            cap.setEnabled(False)
+            pl.addWidget(cap)
             prow = QtWidgets.QHBoxLayout()
             self.sp_play_x, self.sp_play_y = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
             for axis, sp in (("X", self.sp_play_x), ("Y", self.sp_play_y)):
