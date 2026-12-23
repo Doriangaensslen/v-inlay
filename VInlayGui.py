@@ -1135,8 +1135,8 @@ def _fit_assistant_class():
             self.setFixedSize(700, 152)
 
         @staticmethod
-        def _hand(qp, cx, tip, d):
-            """Schematische Hand, Finger zeigen in Richtung d (-1 = nach oben, +1 = nach unten), Fingerspitzen bei tip."""
+        def _hand(qp, cx, tip, d, thumb=1):
+            """Schematische Hand, Finger zeigen in Richtung d (-1 = nach oben, +1 = nach unten), Fingerspitzen bei tip, Daumen rechts (thumb=1) oder links (-1)."""
             qp.setPen(QtGui.QPen(QtGui.QColor(110, 110, 110), 1))
             qp.setBrush(QtGui.QColor(236, 214, 196))
             fl = (15, 18, 17, 13)
@@ -1147,7 +1147,7 @@ def _fit_assistant_class():
             py = tip + 14 if d < 0 else tip - 34
             qp.drawRoundedRect(QtCore.QRectF(cx - 14, py, 28, 20), 7, 7)
             ty = py + 4 if d < 0 else py + 6
-            qp.drawRoundedRect(QtCore.QRectF(cx + 10, ty, 12, 6), 3, 3)
+            qp.drawRoundedRect(QtCore.QRectF(cx + 10 if thumb > 0 else cx - 22, ty, 12, 6), 3, 3)
 
         @staticmethod
         def _arrow(qp, x, y0, y1, col):
@@ -1169,13 +1169,15 @@ def _fit_assistant_class():
             qp.setPen(QtGui.QPen(PLUG_L, 1))
             qp.setBrush(PLUG)
             qp.drawRect(QtCore.QRectF(ox + 35, py, 270, 56))
-            for hx in (ox + 70, ox + 270):
+            # linke Hand: Daumen rechts, Pfeil links; rechte Hand: Daumen links, Pfeil rechts
+            for hx, th in ((ox + 70, 1), (ox + 270, -1)):
+                ax = hx - 24 * th
                 if d < 0:
-                    self._hand(qp, hx, py + 56 + 1, -1)
-                    self._arrow(qp, hx - 24, py + 56 + 30, py + 56 + 6, RED)
+                    self._hand(qp, hx, py + 56 + 1, -1, th)
+                    self._arrow(qp, ax, py + 56 + 30, py + 56 + 6, RED)
                 else:
-                    self._hand(qp, hx, py - 1, 1)
-                    self._arrow(qp, hx - 24, py - 30, py - 6, RED)
+                    self._hand(qp, hx, py - 1, 1, th)
+                    self._arrow(qp, ax, py - 30, py - 6, RED)
             mx = ox + 170
             qp.setPen(QtGui.QPen(BLUE, 1.5))
             qp.drawLine(P(mx, top), P(mx, py))
