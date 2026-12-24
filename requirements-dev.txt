@@ -1,0 +1,7 @@
+# Packages for the tests and the lint step (CI and local: pip install -r requirements-dev.txt).
+# FreeCAD brings its own shapely and numpy; these pins only make the test runs reproducible.
+# Dependabot proposes updates as pull requests (.github/dependabot.yml).
+numpy==2.4.6  # numpy 2.5 needs Python 3.12, FreeCAD 1.1 ships Python 3.11
+shapely==2.2.0
+pytest==9.2.0
+ruff==0.17.8

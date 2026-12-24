@@ -28,6 +28,11 @@ def pins():
     return _load("pins")
 
 
+@pytest.fixture(scope="session")
+def params():
+    return _load("params")
+
+
 @pytest.fixture
 def data():
     return lambda name: os.path.join(DATA, name)

@@ -29,7 +29,10 @@ other CAM job.
   - which areas the end mill and the V-bit cut, with toolpaths
 - Estimated machining time with and without the end mill.
 - Origin at the board center or the front left corner; Z0 is the top surface of the board.
-- Optional check of the computed toolpaths (distance to the contour, ridges on the floor).
+- Optional check of the computed toolpaths (distance to the contour, ridges on the floor). If the
+  check finds a problem or G-code files would be replaced, you are asked before anything is written.
+- A copy of the SVG is stored in the document, so an inlay can still be updated when the original
+  file has moved or the document is opened on another computer.
 - English and German user interface (follows the FreeCAD language setting).
 
 ## Requirements
@@ -97,7 +100,8 @@ Qt Linguist) and run the script again to create the `.qm` file.
   on `dev`.
 - The code lives in `freecad/VInlay/`: `init_gui.py` only registers the command, everything else is
   loaded when the command is used. `svg.py` (SVG reader) and `pins.py` (positioning holes) need no
-  FreeCAD and are covered by tests: `python -m pytest tests` (needs `shapely`, `numpy`, `pytest`).
+  FreeCAD and are covered by tests: `pip install -r requirements-dev.txt`, then `python -m pytest tests`.
+  Dependabot proposes updates of these packages and of the GitHub Actions once a month.
 - `VInlayCore.py` and `VInlayGui.py` in the top folder only keep documents from version 0.2.x loadable.
 - Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
