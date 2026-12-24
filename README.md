@@ -5,7 +5,7 @@ two ordinary CAM jobs, one for the **pocket** in the base board and one for the 
 correct tools, offsets and depths. You can view, simulate, adjust and post-process them like any
 other CAM job.
 
-![icon](icons/VInlay.svg)
+![icon](freecad/VInlay/resources/icons/VInlay.svg)
 
 ![The V-Inlay dialog: logo preview and cross-section with gaps, fit and V-bit](docs/dialog_inlay.png)
 
@@ -42,13 +42,16 @@ other CAM job.
 **Addon Manager:** Tools → Addon manager → search for *V-Inlay*.
 
 **Manually:** copy or clone this repository into your FreeCAD `Mod` folder
-(Tools → Addon manager shows the path; on macOS `~/Library/Application Support/FreeCAD/v1-1/Mod`)
+(Tools → Addon manager shows the path; on macOS for example `~/Library/Application Support/FreeCAD/v1-1/Mod`
+or `.../v26-3/Mod`)
 and restart FreeCAD.
 
 ## Usage
 
 1. Switch to the CAM workbench and click **V-Inlay ...** (menu CAM, next to Post Process).
-2. Choose the SVG (filled shapes; convert text to paths first) and the size.
+2. Choose the SVG (filled shapes; convert text to paths first) and the size. Paths, rectangles (also
+   rounded), circles, ellipses and polygons are read, with fill and fill rule from attributes, inline
+   styles or simple CSS rules. Anything that is skipped is reported; check the preview.
 3. Set the gaps in the cross-section, the tools and the stock, then click **Create**.
 4. Two jobs appear under the inlay object. Check them in the simulator, then create the G-code with
    **Post Process** as usual.
@@ -84,9 +87,19 @@ board down to the surface.
 
 ## Translations
 
-The source language is English. Translations live in `translations/`. After changing texts in the
-code run `tools/update_translations.sh`, translate `translations/VInlay_<lang>.ts` (e.g. with Qt
-Linguist) and run the script again to create the `.qm` file.
+The source language is English. Translations live in `freecad/VInlay/resources/translations/`. After
+changing texts in the code run `tools/update_translations.sh`, translate `VInlay_<lang>.ts` (e.g. with
+Qt Linguist) and run the script again to create the `.qm` file.
+
+## Development
+
+- `main` holds the released versions (this is what the Addon Manager installs), development happens
+  on `dev`.
+- The code lives in `freecad/VInlay/`: `init_gui.py` only registers the command, everything else is
+  loaded when the command is used. `svg.py` (SVG reader) and `pins.py` (positioning holes) need no
+  FreeCAD and are covered by tests: `python -m pytest tests` (needs `shapely`, `numpy`, `pytest`).
+- `VInlayCore.py` and `VInlayGui.py` in the top folder only keep documents from version 0.2.x loadable.
+- Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
