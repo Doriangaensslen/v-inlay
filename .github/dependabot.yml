@@ -1,0 +1,18 @@
+# Dependabot: monthly pull requests for newer versions of the GitHub Actions and the test packages.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      test-packages:
+        patterns: ["*"]
+    ignore:
+      # numpy 2.5 and later need Python 3.12; the tests also run on 3.11 like FreeCAD 1.1
+      - dependency-name: "numpy"
+        versions: [">=2.5"]

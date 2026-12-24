@@ -28,7 +28,8 @@
 - Smaller fixes: preview cache no longer keyed by object address, closed dialogs are freed,
   cancelling without an open document no longer leaves an empty document, unused code removed,
   ignored errors are written to the log, comments in English, settings and calculations in
-  `params.py` with tests, CI on GitHub (tests and lint).
+  `params.py` with tests, CI on GitHub (tests and lint) with pinned test packages
+  (`requirements-dev.txt`) kept up to date by Dependabot.
 - The example logo's licence (CC BY 3.0) is declared in `package.xml` and included in `LICENSES/`.
 - Tests for the SVG reader and the positioning holes (`tests/`).
 

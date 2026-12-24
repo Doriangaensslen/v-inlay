@@ -100,7 +100,8 @@ Qt Linguist) and run the script again to create the `.qm` file.
   on `dev`.
 - The code lives in `freecad/VInlay/`: `init_gui.py` only registers the command, everything else is
   loaded when the command is used. `svg.py` (SVG reader) and `pins.py` (positioning holes) need no
-  FreeCAD and are covered by tests: `python -m pytest tests` (needs `shapely`, `numpy`, `pytest`).
+  FreeCAD and are covered by tests: `pip install -r requirements-dev.txt`, then `python -m pytest tests`.
+  Dependabot proposes updates of these packages and of the GitHub Actions once a month.
 - `VInlayCore.py` and `VInlayGui.py` in the top folder only keep documents from version 0.2.x loadable.
 - Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
