@@ -1,0 +1,30 @@
+# Development tooling only: FreeCAD installs V-Inlay from this repository with the Addon Manager,
+# not from PyPI. The version must match package.xml (checked by tests/test_metadata.py).
+[project]
+name = "v-inlay"
+version = "0.3.1"
+description = "V-carve inlays in the FreeCAD CAM workbench"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LGPL-2.1-or-later"
+maintainers = [{ name = "Dorian Gaensslen", email = "Doriangaensslen@gmail.com" }]
+# shapely and defusedxml come with FreeCAD or from the Addon Manager (package.xml)
+dependencies = []
+
+[dependency-groups]
+dev = ["numpy", "shapely", "defusedxml", "pytest", "ruff", "bandit"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F841", "S110", "E722"]
+
+[tool.bandit]
+# as in the FreeCAD Addon-Reports (static_analyzer/bandit.yaml)
+skips = ["B101", "B110"]
+exclude_dirs = [".venv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

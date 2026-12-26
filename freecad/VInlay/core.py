@@ -453,7 +453,8 @@ def library_tools(kind):
         for tb in cam_assets.fetch(asset_type="toolbit", store="local", depth=0):
             try:
                 shape = tb.get_shape_name().lower()
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - entry without a readable shape: skip it, but say so in the log
+                _log_ignored("tool library entry without shape", e)
                 continue
             if kind == "vbit" and shape != "vbit":
                 continue

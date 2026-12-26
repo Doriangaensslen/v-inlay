@@ -211,7 +211,7 @@ def _sketch_class():
                 qp.drawText(self.rect(), QtCore.Qt.AlignCenter, translate("VInlay", "Invalid input"))
                 return
             G = self.G
-            D, s_, t, h = G["D"], G["s"], G["t"], self.d["h"]
+            D, s_, t = G["D"], G["s"], G["t"]
             Wt, Wb, board, below = G["Wt"], G["Wb"], G["board"], G["below"]
             X, Y, hp, hs = self.X, self.Y, self.hp, self.hs
             P = lambda x, y: QtCore.QPointF(X(x), Y(y))
@@ -393,7 +393,7 @@ def _top_sketch_class():
                 qp.setPen(fg)
                 qp.drawText(self.rect(), QtCore.Qt.AlignCenter, translate("VInlay", "Invalid input"))
                 return
-            hl_m, hl_r = self.focus == "margin", self.focus == "r"
+            hl_r = self.focus == "r"
             k, cx, cy = L["k"], L["cx"], L["cy"]
             qp.setPen(fg)
             qp.drawText(QtCore.QPointF(14, 18), translate("VInlay", "Logo from above, as it remains standing on the plug (mirrored), {w:.0f} x {h:.0f} mm").format(w=L['lw'], h=L['lh']))
@@ -608,7 +608,7 @@ def _stock_sketch_class():
             self.L = None
             if not self.p or not self.d:
                 return
-            p, d = self.p, self.d
+            p = self.p
             pf, lw, lh = logo_polys(self.geom, p["width"], False)
             pm, _, _ = logo_polys(self.geom, p["width"], True)
             fm, mm_, mb = p["female_board_margin"], p["male_margin"], p["male_board_margin"]
@@ -853,7 +853,7 @@ def _clear_sketch_class():
     VB = QtGui.QColor(245, 160, 90)      # V-bit
     EM_PATH = QtGui.QColor(32, 74, 135)
     VB_PATH = QtGui.QColor(166, 64, 0)
-    STEEL, STEEL_LINE = QtGui.QColor(211, 215, 207), QtGui.QColor(46, 52, 54)
+    STEEL_LINE = QtGui.QColor(46, 52, 54)
 
     class ClearSketch(QtWidgets.QWidget):
         def __init__(self, parent=None):
@@ -895,7 +895,6 @@ def _clear_sketch_class():
             qp = QtGui.QPainter(self)
             qp.setRenderHint(QtGui.QPainter.Antialiasing)
             fg = self.palette().color(QtGui.QPalette.WindowText)
-            muted = self.palette().color(QtGui.QPalette.Mid)
             if not self.p or not self.d:
                 qp.setPen(fg)
                 qp.drawText(self.rect(), QtCore.Qt.AlignCenter, translate("VInlay", "Invalid input"))
@@ -2449,19 +2448,22 @@ def _run(params, setup=None):
     from PySide import QtCore, QtGui, QtWidgets
     save_prefs(params)
     QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.WaitCursor))
-    App.ActiveDocument and App.ActiveDocument.openTransaction("V-Inlay")
+    # the transaction belongs to the document that is changed, which need not be the active one
+    doc = setup.Document if setup else App.ActiveDocument
+    if doc:
+        doc.openTransaction("V-Inlay")
     try:
-        res = create_or_update(params, setup=setup, doc=setup.Document if setup else None)
+        res = create_or_update(params, setup=setup, doc=doc)
     except Exception as e:
         QtWidgets.QApplication.restoreOverrideCursor()
         import traceback
         App.Console.PrintError(traceback.format_exc())
-        if App.ActiveDocument:
-            App.ActiveDocument.abortTransaction()
+        if doc:
+            doc.abortTransaction()
         QtWidgets.QMessageBox.critical(Gui.getMainWindow(), "V-Inlay", translate("VInlay", "Error: {e}").format(e=e))
         return None
-    if App.ActiveDocument:
-        App.ActiveDocument.commitTransaction()
+    if doc:
+        doc.commitTransaction()
     QtWidgets.QApplication.restoreOverrideCursor()
     pending = res.get("export_pending")
     if pending:

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1
+
+Follow-up to the self-review with the `freecad-addons` skill (FreeCAD/Addons#264):
+
+- SVG files are parsed with `defusedxml` (new declared dependency, allow-listed and bundled with
+  FreeCAD); Bandit reports no findings with the Addon-Reports configuration.
+- Tool-library entries without a readable shape are logged instead of skipped silently.
+- The undo transaction belongs to the edited document, also when it is not the active one.
+- `VInlay_Create` declares `CmdType` `AlterDoc`; `package.xml` without the legacy `<subdirectory>`.
+- Dependabot targets `dev`, so `main` only changes with releases.
+- `pyproject.toml` for the development tools (ruff, bandit, pytest), with a test that keeps its
+  version and Python minimum in step with `package.xml`; CI runs Bandit too.
+- README: known limitations and tested versions.
+
 ## 0.3.0
 
 - New layout for the Addon Index: the code moved to `freecad/VInlay/`, the add-on is declared as
