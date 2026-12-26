@@ -20,7 +20,8 @@ ICON = os.path.join(RESOURCES, "icons", "VInlay.svg")
 class CommandCreate:
     def GetResources(self):
         return {"Pixmap": ICON, "MenuText": QT_TRANSLATE_NOOP("VInlay_Create", "V-Inlay ..."),
-                "ToolTip": QT_TRANSLATE_NOOP("VInlay_Create", "V-carve inlay: creates an inlay object with one CAM job each for pocket and plug")}
+                "ToolTip": QT_TRANSLATE_NOOP("VInlay_Create", "V-carve inlay: creates an inlay object with one CAM job each for pocket and plug"),
+                "CmdType": "AlterDoc"}
 
     def IsActive(self):
         return True

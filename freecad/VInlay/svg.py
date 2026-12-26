@@ -12,13 +12,18 @@ This module needs no FreeCAD, so it can be tested on its own.
 """
 import math
 import re
-import xml.etree.ElementTree as ET
 
 import numpy as np
 from shapely import affinity
 from shapely.geometry import LineString, Polygon
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
+
+try:
+    # hardened XML parser (declared dependency, allow-listed for the Addon Manager)
+    from defusedxml.ElementTree import fromstring as _xml_fromstring
+except ImportError:  # only if defusedxml is missing; entity declarations are refused below anyway
+    from xml.etree.ElementTree import fromstring as _xml_fromstring  # nosec B405  # see read_svg
 
 try:
     from FreeCAD import Qt as _Qt
@@ -443,7 +448,10 @@ def read_svg(path):
     # entity declarations are not needed for drawings and can blow up the parser (billion laughs)
     if b"<!ENTITY" in data:
         raise RuntimeError(translate("VInlay", "SVG files with entity declarations (<!ENTITY>) are not supported."))
-    root = ET.fromstring(data)
+    try:
+        root = _xml_fromstring(data)  # nosec B314  # defusedxml, or stdlib only after the <!ENTITY check above
+    except ValueError as e:  # defusedxml refuses DTDs/entities with a ValueError subclass
+        raise RuntimeError(translate("VInlay", "The SVG file could not be read safely: {e}").format(e=e)) from e
     warn = []
 
     def L(v):

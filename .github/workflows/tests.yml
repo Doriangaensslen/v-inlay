@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -17,9 +17,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install
         run: pip install -r requirements-dev.txt
-      - name: Lint (syntax errors, undefined names, swallowed exceptions)
-        run: ruff check --select E9,F63,F7,F82,S110,E722 freecad tests VInlayCore.py VInlayGui.py
+      - name: Lint (rules in pyproject.toml)
+        run: ruff check freecad tests VInlayCore.py VInlayGui.py
+      - name: Bandit (same skips as the FreeCAD Addon-Reports)
+        run: bandit -q -c pyproject.toml -r .
       - name: Check package.xml
-        run: python -c "import xml.etree.ElementTree as E; E.parse('package.xml')"
+        run: python -c "import xml.etree.ElementTree as E; E.parse('package.xml')"  # nosec B405
       - name: Tests
         run: python -m pytest -q tests

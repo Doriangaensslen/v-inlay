@@ -37,16 +37,16 @@ other CAM job.
 
 ## Requirements
 
-- FreeCAD 1.1 or newer with the CAM workbench
-- Python package `shapely` (included in the FreeCAD 1.1 bundles)
+- FreeCAD 26.3 or newer with the CAM workbench (FreeCAD 1.1 and older are not supported)
+- Python packages `shapely` and `defusedxml` (included in the FreeCAD bundles; the Addon Manager
+  installs them otherwise)
 
 ## Installation
 
 **Addon Manager:** Tools → Addon manager → search for *V-Inlay*.
 
 **Manually:** copy or clone this repository into your FreeCAD `Mod` folder
-(Tools → Addon manager shows the path; on macOS for example `~/Library/Application Support/FreeCAD/v1-1/Mod`
-or `.../v26-3/Mod`)
+(Tools → Addon manager shows the path; on macOS for example `~/Library/Application Support/FreeCAD/v26-3/Mod`)
 and restart FreeCAD.
 
 ## Usage
@@ -88,6 +88,21 @@ board down to the surface.
 
 **Try it:** the example logo [docs/grizzly.svg](docs/grizzly.svg) was used for the screenshots.
 
+## Known limitations
+
+- **FreeCAD versions:** V-Inlay needs FreeCAD 26.3 or newer and is tested with 26.3 on macOS.
+  FreeCAD 1.1 and older are not supported.
+- **SVG:** text must be converted to paths first and `<use>` references are skipped (both are
+  reported). Images, clip paths and masks are ignored; any fill other than `none` counts as solid
+  (also gradients). Only simple CSS selectors (element, `.class`, `#id` and combinations) are
+  applied. Always check the preview.
+- **Machines:** writing G-code directly from the dialog needs a post processor in FreeCAD; with
+  FreeCAD 26.x the machine set up under CAM → machines is used (rapid speeds and axis limits).
+- **One logo per inlay:** pocket and plug are made from one outline; multi-colour inlays need one
+  inlay object per colour.
+- **Fine details:** the V-bit rounds inside corners, so very small logos or wide V-bit angles can
+  lose details; the dialog marks them and suggests a logo size or V-bit angle that keeps them.
+
 ## Translations
 
 The source language is English. Translations live in `freecad/VInlay/resources/translations/`. After
@@ -119,3 +134,7 @@ licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (backgr
 V-Carve-Intarsien im CAM-Arbeitsbereich von FreeCAD: Aus einem SVG-Logo entstehen zwei normale
 CAM-Jobs, einer für die Tasche im Grundholz und einer für den Stempel, mit V-Bit und optionalem
 Schaftfräser zum Ausräumen. Die Oberfläche ist auf Deutsch, wenn FreeCAD auf Deutsch eingestellt ist.
+
+Einschränkungen: V-Inlay braucht FreeCAD 26.3 oder neuer (getestet mit 26.3); FreeCAD 1.1 wird nicht unterstützt.
+Text im SVG vorher in Pfade umwandeln; nicht unterstützte Elemente werden nach dem Lesen aufgelistet.
+Weitere Details stehen oben unter «Known limitations».

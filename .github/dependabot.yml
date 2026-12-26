@@ -3,16 +3,14 @@ version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "dev"   # main only changes with releases
     schedule:
       interval: "monthly"
   - package-ecosystem: "pip"
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "monthly"
     groups:
       test-packages:
         patterns: ["*"]
-    ignore:
-      # numpy 2.5 and later need Python 3.12; the tests also run on 3.11 like FreeCAD 1.1
-      - dependency-name: "numpy"
-        versions: [">=2.5"]
