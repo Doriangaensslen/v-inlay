@@ -13,6 +13,9 @@ Follow-up to the self-review with the `freecad-addons` skill (FreeCAD/Addons#264
 - `pyproject.toml` for the development tools (ruff, bandit, pytest), with a test that keeps its
   version and Python minimum in step with `package.xml`; CI runs Bandit too.
 - README: known limitations and tested versions.
+- FreeCAD 26.3 or newer is required (`freecadmin` 26.3.0); FreeCAD 1.1 is no longer supported.
+  Python 3.12 or newer (`pythonmin`), as in the FreeCAD 26.3 builds; the tests run on 3.12 and 3.13
+  and Dependabot can now offer every numpy version.
 
 ## 0.3.0
 

@@ -11,8 +11,8 @@
   <url type="bugtracker">https://github.com/Doriangaensslen/v-inlay/issues</url>
   <url type="readme">https://raw.githubusercontent.com/Doriangaensslen/v-inlay/main/README.md</url>
   <icon>freecad/VInlay/resources/icons/VInlay.svg</icon>
-  <freecadmin>1.1.0</freecadmin>
-  <pythonmin>3.10</pythonmin>
+  <freecadmin>26.3.0</freecadmin>
+  <pythonmin>3.12</pythonmin>
   <tag>CAM</tag>
   <tag>CNC</tag>
   <tag>inlay</tag>

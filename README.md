@@ -37,7 +37,7 @@ other CAM job.
 
 ## Requirements
 
-- FreeCAD 1.1 or newer with the CAM workbench
+- FreeCAD 26.3 or newer with the CAM workbench (FreeCAD 1.1 and older are not supported)
 - Python packages `shapely` and `defusedxml` (included in the FreeCAD bundles; the Addon Manager
   installs them otherwise)
 
@@ -46,8 +46,7 @@ other CAM job.
 **Addon Manager:** Tools → Addon manager → search for *V-Inlay*.
 
 **Manually:** copy or clone this repository into your FreeCAD `Mod` folder
-(Tools → Addon manager shows the path; on macOS for example `~/Library/Application Support/FreeCAD/v1-1/Mod`
-or `.../v26-3/Mod`)
+(Tools → Addon manager shows the path; on macOS for example `~/Library/Application Support/FreeCAD/v26-3/Mod`)
 and restart FreeCAD.
 
 ## Usage
@@ -91,8 +90,8 @@ board down to the surface.
 
 ## Known limitations
 
-- **Tested versions:** 0.3.x is tested on FreeCAD 26.3 (macOS). FreeCAD 1.1 is the declared minimum
-  but 0.3.x has not been re-tested on it yet; please report problems with 1.1 in the issues.
+- **FreeCAD versions:** V-Inlay needs FreeCAD 26.3 or newer and is tested with 26.3 on macOS.
+  FreeCAD 1.1 and older are not supported.
 - **SVG:** text must be converted to paths first and `<use>` references are skipped (both are
   reported). Images, clip paths and masks are ignored; any fill other than `none` counts as solid
   (also gradients). Only simple CSS selectors (element, `.class`, `#id` and combinations) are
@@ -136,6 +135,6 @@ V-Carve-Intarsien im CAM-Arbeitsbereich von FreeCAD: Aus einem SVG-Logo entstehe
 CAM-Jobs, einer für die Tasche im Grundholz und einer für den Stempel, mit V-Bit und optionalem
 Schaftfräser zum Ausräumen. Die Oberfläche ist auf Deutsch, wenn FreeCAD auf Deutsch eingestellt ist.
 
-Einschränkungen: Version 0.3.x ist mit FreeCAD 26.3 getestet (1.1 ist die angegebene Mindestversion).
+Einschränkungen: V-Inlay braucht FreeCAD 26.3 oder neuer (getestet mit 26.3); FreeCAD 1.1 wird nicht unterstützt.
 Text im SVG vorher in Pfade umwandeln; nicht unterstützte Elemente werden nach dem Lesen aufgelistet.
 Weitere Details stehen oben unter «Known limitations».

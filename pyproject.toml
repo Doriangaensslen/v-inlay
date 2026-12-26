@@ -5,7 +5,7 @@ name = "v-inlay"
 version = "0.3.1"
 description = "V-carve inlays in the FreeCAD CAM workbench"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = "LGPL-2.1-or-later"
 maintainers = [{ name = "Dorian Gaensslen", email = "Doriangaensslen@gmail.com" }]
 # shapely and defusedxml come with FreeCAD or from the Addon Manager (package.xml)
@@ -16,7 +16,7 @@ dev = ["numpy", "shapely", "defusedxml", "pytest", "ruff", "bandit"]
 
 [tool.ruff]
 line-length = 140
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E9", "F63", "F7", "F82", "F841", "S110", "E722"]
