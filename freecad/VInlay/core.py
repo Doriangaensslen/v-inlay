@@ -41,7 +41,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from .params import (DEFAULTS, FIT_RESERVE, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
-                     chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, side_params,
+                     chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, measured_tip, side_params, vbit_key,
                      tip_from_groove)
 from .pins import PIN_CLEAR, pin_offset, pin_positions, pin_gcode as _pin_gcode
 from .svg import fill_geometry as _fill_geometry, read_svg
