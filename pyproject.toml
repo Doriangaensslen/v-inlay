@@ -2,7 +2,7 @@
 # not from PyPI. The version must match package.xml (checked by tests/test_metadata.py).
 [project]
 name = "v-inlay"
-version = "0.3.1"
+version = "0.3.2"
 description = "V-carve inlays in the FreeCAD CAM workbench"
 readme = "README.md"
 requires-python = ">=3.12"

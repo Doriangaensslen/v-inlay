@@ -24,6 +24,7 @@ import re
 import shutil
 import tempfile
 import time
+import traceback
 
 import FreeCAD as App
 import Part
@@ -40,7 +41,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from .params import (DEFAULTS, FIT_RESERVE, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
-                     chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, side_params,
+                     chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, measured_tip, side_params, vbit_key,
                      tip_from_groove)
 from .pins import PIN_CLEAR, pin_offset, pin_positions, pin_gcode as _pin_gcode
 from .svg import fill_geometry as _fill_geometry, read_svg
@@ -1125,8 +1126,12 @@ def prepare_export(to_export, outdir, prefix, post, check_bad=()):
     jobs whose check found problems and the files in outdir that would be replaced."""
     tmp = tempfile.mkdtemp(prefix="vinlay_")
     written = []
-    for job, pairs in to_export:
-        written += export_gcode(pairs, tmp, prefix, post, job)
+    try:
+        for job, pairs in to_export:
+            written += export_gcode(pairs, tmp, prefix, post, job)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)    # no temporary folder left behind
+        raise
     existing = [os.path.join(outdir, os.path.basename(f)) for f in written
                 if os.path.exists(os.path.join(outdir, os.path.basename(f)))]
     return dict(tmp=tmp, files=written, outdir=outdir, check_bad=list(check_bad), existing=existing)
@@ -1381,8 +1386,14 @@ def _create_or_update(p, setup, doc):
         outdir = p["outdir"] or (svg_dir if svg_dir and os.path.isdir(svg_dir) else
                                  (os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")))
         prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
-        pending = prepare_export(to_export, outdir, prefix, p["post"], check_bad)
-        if not pending["check_bad"] and not pending["existing"]:
+        try:
+            pending = prepare_export(to_export, outdir, prefix, p["post"], check_bad)
+        except Exception as e:
+            # the post processor failed: keep the finished jobs, report it (re-review finding D)
+            App.Console.PrintError(traceback.format_exc())
+            warn.append(translate("VInlay", "G-code could not be written: {e}. The jobs are kept; create the G-code with Post Process.").format(e=e))
+            pending = None
+        if pending and not pending["check_bad"] and not pending["existing"]:
             files = finish_export(pending)
             pending = None
 

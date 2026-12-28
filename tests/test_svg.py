@@ -92,3 +92,33 @@ def test_entities_rejected(svg, tmp_path):
                  '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><rect width="5" height="5"/><desc>&b;</desc></svg>')
     with pytest.raises(RuntimeError):
         svg.read_svg(str(f))
+
+
+def _write(tmp_path, attrs, body='<rect x="0" y="0" width="200" height="100"/>'):
+    f = tmp_path / "t.svg"
+    f.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}>{body}</svg>')
+    return str(f)
+
+
+def test_size_ratio_differs_from_viewbox(svg, tmp_path):
+    """Re-review finding B: width/height with another ratio than the viewBox keeps the proportions."""
+    g, _ = svg.read_svg(_write(tmp_path, 'width="100mm" height="100mm" viewBox="0 0 200 100"'))
+    x0, y0, x1, y1 = g.bounds
+    assert (x1 - x0, y1 - y0) == (pytest.approx(100), pytest.approx(50))
+    assert (y0, y1) == (pytest.approx(-75), pytest.approx(-25))      # centred (xMidYMid), y up
+    g, _ = svg.read_svg(_write(tmp_path, 'width="100mm" height="100mm" viewBox="0 0 200 100" '
+                                         'preserveAspectRatio="xMinYMin meet"'))
+    assert g.bounds[3] == pytest.approx(0)                            # at the top
+    g, _ = svg.read_svg(_write(tmp_path, 'width="100mm" height="100mm" viewBox="0 0 200 100" '
+                                         'preserveAspectRatio="none"'))
+    x0, y0, x1, y1 = g.bounds
+    assert (x1 - x0, y1 - y0) == (pytest.approx(100), pytest.approx(100))   # stretched on purpose
+
+
+def test_css_after_charset_and_import(svg, tmp_path):
+    """Re-review finding C: a rule after @charset / @import is not lost."""
+    body = ('<style>@charset "utf-8"; @import url(x.css); .a{fill:none}</style>'
+            '<rect class="a" x="0" y="0" width="200" height="100"/><rect x="0" y="0" width="10" height="10"/>')
+    g, warn = svg.read_svg(_write(tmp_path, 'width="200mm" height="100mm" viewBox="0 0 200 100"', body))
+    assert g.area == pytest.approx(100)
+    assert not any("CSS" in w for w in warn)

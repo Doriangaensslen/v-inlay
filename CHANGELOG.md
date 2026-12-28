@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.2
+
+Findings of the re-review in FreeCAD/Addons#264:
+
+- A tip measured with the test groove now belongs to the V-bit it was measured with. Choosing
+  another V-bit, or changing the angle, tip or shank of a custom one, resets it; it no longer
+  carries over to a new inlay made with another V-bit. Settings saved by 0.3.1 drop the measured
+  tip; documents keep it for the V-bit stored in them.
+- SVG: if `width`/`height` have another ratio than the `viewBox`, the logo keeps its proportions
+  and is aligned as in an SVG viewer (`preserveAspectRatio`, `none` still stretches).
+- SVG: CSS rules after `@charset` or `@import` are applied.
+- If the post processor fails, the jobs are kept, the error is reported and the temporary folder
+  is removed.
+- README: the document stores the full SVG path; measured tip per V-bit.
+
 ## 0.3.1
 
 Follow-up to the self-review with the `freecad-addons` skill (FreeCAD/Addons#264):
