@@ -110,6 +110,7 @@ def _css_rules(root):
             continue
         text = re.sub(r"/\*.*?\*/", "", "".join(el.itertext()), flags=re.S)
         text = text.replace("<![CDATA[", "").replace("]]>", "")
+        text = re.sub(r"@[\w-]+[^;{}]*;", "", text)   # @charset, @import ...: statements without a block
         for sels, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
             decls = {k: v for k, v in _parse_decls(body).items() if k in _STYLE_KEYS}
             for sel in sels.split(","):
@@ -468,9 +469,19 @@ def read_svg(path):
     if len(vb) == 4:
         sx = (w_mm / vb[2]) if w_mm else None
         sy = (h_mm / vb[3]) if h_mm else None
+        ox = oy = 0.0
+        par = (root.get("preserveAspectRatio") or "xMidYMid meet").split()
+        if sx and sy and abs(sx - sy) > 1e-12 * max(sx, sy) and par[0] != "none":
+            # like an SVG viewer: one scale for both directions, the drawing aligned in the viewport
+            s_ = max(sx, sy) if "slice" in par[1:] else min(sx, sy)
+            align = par[0]
+            fx = 0.0 if "xMin" in align else 1.0 if "xMax" in align else 0.5
+            fy = 0.0 if "YMin" in align else 1.0 if "YMax" in align else 0.5
+            ox, oy = (w_mm - vb[2] * s_) * fx, (h_mm - vb[3] * s_) * fy
+            sx = sy = s_
         sx = sx or sy or 25.4 / 96
         sy = sy or sx
-        rootm = (sx, 0, 0, sy, -vb[0] * sx, -vb[1] * sy)
+        rootm = (sx, 0, 0, sy, ox - vb[0] * sx, oy - vb[1] * sy)
         diag = math.hypot(vb[2], vb[3])
     else:
         rootm = (25.4 / 96, 0, 0, 25.4 / 96, 0, 0)

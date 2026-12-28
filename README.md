@@ -102,6 +102,11 @@ board down to the surface.
   inlay object per colour.
 - **Fine details:** the V-bit rounds inside corners, so very small logos or wide V-bit angles can
   lose details; the dialog marks them and suggests a logo size or V-bit angle that keeps them.
+- **SVG path in the document:** the inlay object stores a copy of the SVG and its full file path,
+  so that it can be updated later. The path can contain your user name; keep that in mind before
+  sharing a document.
+- **Measured V-bit tip:** a tip measured with the test groove belongs to the V-bit it was measured
+  with. Choosing another V-bit or changing its values resets it.
 
 ## Translations
 

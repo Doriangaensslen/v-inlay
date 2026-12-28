@@ -56,3 +56,18 @@ def test_plug_clear_keys(params, p):
     q = params.side_params(dict(p, clear_same=False, clear_d=4.0, clear_d_m=6.0), "Stempel")
     assert q["clear_d"] == 6.0
     assert params.side_params(dict(p, clear_d=4.0), "Stempel")["clear_d"] == 4.0
+
+
+def test_measured_tip_belongs_to_its_vbit(params, p):
+    """Review finding A: a tip measured with one V-bit must not be applied to another."""
+    lib = dict(p, vbit_id="abc", vbit_tip_measured=0.21)
+    lib["vbit_tip_measured_for"] = params.vbit_key(lib)
+    assert params.effective(lib)["vbit_tip"] == 0.21
+    assert params.effective(dict(lib, vbit_id="other"))["vbit_tip"] == p["vbit_tip"]
+    custom = dict(p, vbit_id="", vbit_tip_measured=0.21)
+    custom["vbit_tip_measured_for"] = params.vbit_key(custom)
+    assert params.effective(custom)["vbit_tip"] == 0.21
+    assert params.measured_tip(dict(custom, vbit_tip=0.1)) == 0.0          # stated tip changed
+    assert params.measured_tip(dict(custom, vbit_angle=60.0)) == 0.0       # angle changed
+    # documents of 0.3.1 and older have no owner: the measurement still applies there
+    assert params.measured_tip(dict(p, vbit_tip_measured=0.21)) == 0.21

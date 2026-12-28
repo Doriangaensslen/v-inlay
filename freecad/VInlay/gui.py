@@ -13,7 +13,7 @@ import FreeCADGui as Gui
 from .core import (translate, _log_ignored, finish_export, discard_export, params_damaged, DEFAULTS, estimate_times, chipload, chipload_range,
                         detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems,
-                        effective, fit_from_play, fit_from_gap, tip_from_groove, make_groove_job,
+                        effective, fit_from_play, fit_from_gap, tip_from_groove, make_groove_job, measured_tip, vbit_key,
                         FIT_STEP, FIT_RESERVE, GROOVE_DEPTH, GROOVE_LEN)
 
 ICON = os.path.join(os.path.dirname(__file__), "resources", "icons", "VInlay.svg")
@@ -1517,6 +1517,8 @@ def load_prefs():
         v = {}
     p = dict(DEFAULTS)
     p.update({k: v[k] for k in v if k in DEFAULTS})
+    if not p.get("vbit_tip_measured_for"):
+        p["vbit_tip_measured"] = 0.0    # saved by 0.3.1 or older: not known which V-bit it was measured with
     return p
 
 
@@ -1785,9 +1787,12 @@ def make_dialog(params=None, update=False, svg_fallback=None):
                 f.addRow(translate("VInlay", "Tip angle"), self._spin("vbit_angle", 5, 150, 1, 5, "\u00b0"))
                 f.addRow(translate("VInlay", "Tip width"), self._spin("vbit_tip", 0, 5, 3, 0.05, "mm"))
                 tm = self._spin("vbit_tip_measured", 0, 5, 3, 0.01, "mm", translate("VInlay", "not measured"))
-                tm.setToolTip(translate("VInlay", "Effective tip from the test groove (Measure and correct ... > Measure V-bit). Replaces the tip width in the calculation, also for tools from the library. 0 = not measured."))
+                tm.setToolTip(translate("VInlay", "Effective tip from the test groove (Measure and correct ... > Measure V-bit). Replaces the tip width in the calculation, also for tools from the library. It belongs to this V-bit: choosing another one or changing its values resets it. 0 = not measured."))
+                tm.valueChanged.connect(self._measured_changed)
                 f.addRow(translate("VInlay", "Measured tip"), tm)
                 f.addRow(translate("VInlay", "Shank diameter"), self._spin("vbit_shank", 0.5, 25, 3, 0.1, "mm"))
+                for k in ("vbit_angle", "vbit_tip", "vbit_shank"):
+                    self.w[k].valueChanged.connect(self._check_measured)
             else:
                 f.addRow(translate("VInlay", "Diameter"), self._spin(diam_key, 0.5, 50, 2, 0.5, "mm"))
             fl = self._spin("flutes_" + sfx, 1, 8, 0, 1, "")
@@ -2202,6 +2207,20 @@ def make_dialog(params=None, update=False, svg_fallback=None):
             self.ed_prefix.setEnabled(on)
 
         # ---------- Logic
+        def _measured_changed(self, value):
+            """A measured tip belongs to the V-bit that is set when it is entered."""
+            if not getattr(self, "_loading", False):
+                self.p["vbit_tip_measured_for"] = vbit_key(self._values_raw()) if value > 0 else ""
+
+        def _check_measured(self, *_):
+            """Another V-bit or changed values: the measured tip no longer applies (review finding A)."""
+            if getattr(self, "_loading", False) or "vbit_tip_measured" not in self.w:
+                return
+            tm = self.w["vbit_tip_measured"]
+            if tm.value() > 0 and measured_tip(self._values_raw()) == 0:
+                tm.setValue(0)
+                App.Console.PrintMessage(translate("VInlay", "V-Inlay: the measured tip belongs to another V-bit and was reset.") + "\n")
+
         def tool_changed(self, kind):
             combo_key, diam_key, sfx = self.TOOL_KEYS[kind]
             lib = self.vlib if kind == "vbit" else self.elib
@@ -2235,6 +2254,8 @@ def make_dialog(params=None, update=False, svg_fallback=None):
                 self._apply_chip_target(sfx)
             elif self.chip_target.get(sfx, (0, False))[1]:
                 self.chip_target.pop(sfx, None)
+            if kind == "vbit":
+                self._check_measured()
             self.update_info()
 
         def pick_svg(self):
@@ -2335,11 +2356,15 @@ def make_dialog(params=None, update=False, svg_fallback=None):
             return p
 
         def set_values(self, p):
+            self.p["vbit_tip_measured_for"] = p.get("vbit_tip_measured_for", "")
             self._loading = True
             try:
                 self._set_values(p)
             finally:
                 self._loading = False
+            if self.p.get("vbit_tip_measured", 0) > 0 and not self.p.get("vbit_tip_measured_for"):
+                # document of 0.3.1 or older: the measurement belongs to the V-bit stored with it
+                self.p["vbit_tip_measured_for"] = vbit_key(self._values_raw())
             self.update_info()
 
         def _set_values(self, p):

@@ -32,6 +32,7 @@ DEFAULTS = dict(
     vbit_angle=30.0,
     vbit_tip=0.3,
     vbit_tip_measured=0.0,     # effective tip from the test groove; replaces vbit_tip in the calculation, 0 = not measured
+    vbit_tip_measured_for="",  # the V-bit it was measured with (vbit_key); "" = documents of 0.3.1 and older
     vbit_shank=3.175,          # shank diameter of the custom V-bit
     rpm_v=18000, feed_v=800.0, plunge_v=150.0, stepdown_v=1.0, stepover_v=0.0,  # 0 = auto
     use_clear=True,
@@ -138,9 +139,24 @@ GROOVE_DEPTH = 1.0   # test groove for measuring the tip
 GROOVE_LEN = 40.0
 
 
-def effective(p):
-    """The measured tip replaces the stated one (also the one from the tool library)."""
+def vbit_key(p):
+    """Identifies the V-bit a measured tip belongs to: the library tool, or the stated values of a custom V-bit."""
+    if p.get("vbit_id"):
+        return "id:" + p["vbit_id"]
+    return f"custom:{p['vbit_angle']:g}/{p['vbit_tip']:g}/{p['vbit_shank']:g}"
+
+
+def measured_tip(p):
+    """The measured tip if it belongs to the current V-bit, else 0."""
     m = p.get("vbit_tip_measured", 0) or 0
+    owner = p.get("vbit_tip_measured_for", "")
+    return m if m > 0 and (not owner or owner == vbit_key(p)) else 0.0
+
+
+def effective(p):
+    """The measured tip replaces the stated one (also the one from the tool library),
+    but only for the V-bit it was measured with."""
+    m = measured_tip(p)
     return dict(p, vbit_tip=m) if m > 0 else p
 
 
