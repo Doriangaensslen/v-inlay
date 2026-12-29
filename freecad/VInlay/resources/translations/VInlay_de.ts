@@ -154,29 +154,49 @@
         <translation>Die Auswahl enthält keine Flächen oder geschlossenen Konturen.</translation>
     </message>
     <message>
-        <location filename="../../params.py" line="101"/>
+        <location filename="../../params.py" line="103"/>
         <source>The V-bit angle must be between 5 and 150 degrees.</source>
         <translation>Der V-Bit-Winkel muss zwischen 5 und 150 Grad liegen.</translation>
     </message>
     <message>
-        <location filename="../../params.py" line="103"/>
+        <location filename="../../params.py" line="105"/>
         <source>The V-bit tip must not be negative.</source>
         <translation>Die V-Bit-Spitze darf nicht negativ sein.</translation>
     </message>
     <message>
-        <location filename="../../params.py" line="105"/>
+        <location filename="../../params.py" line="107"/>
         <source>The pocket depth must be greater than 0.</source>
         <translation>Die Taschentiefe muss grösser als 0 sein.</translation>
     </message>
     <message>
-        <location filename="../../params.py" line="107"/>
+        <location filename="../../params.py" line="109"/>
         <source>Gaps must not be negative.</source>
         <translation>Spalte dürfen nicht negativ sein.</translation>
     </message>
     <message>
-        <location filename="../../params.py" line="109"/>
+        <location filename="../../params.py" line="111"/>
         <source>The glue gap must be smaller than the pocket depth.</source>
         <translation>Der Leimspalt muss kleiner als die Taschentiefe sein.</translation>
+    </message>
+    <message>
+        <location filename="../../params.py" line="188"/>
+        <source>The pocket ({v:.1f} mm) is as deep as the base board or deeper: base board thicker than {v:.1f} mm.</source>
+        <translation>Die Tasche ({v:.1f} mm) ist so tief wie das Grundholz oder tiefer: Grundholz dicker als {v:.1f} mm.</translation>
+    </message>
+    <message>
+        <location filename="../../params.py" line="190"/>
+        <source>The plug ({v:.1f} mm high) does not fit into the plug board: plug board thicker than {v:.1f} mm.</source>
+        <translation>Der Stempel ({v:.1f} mm hoch) passt nicht ins Stempelbrett: Stempelbrett dicker als {v:.1f} mm.</translation>
+    </message>
+    <message>
+        <location filename="../../params.py" line="198"/>
+        <source>Pocket depth below {r:.0f} mm: little reserve if the machine is not exact. A plug that comes out only slightly too wide sits higher and may no longer fill the pocket after planing.</source>
+        <translation>Taschentiefe unter {r:.0f} mm: wenig Reserve, falls die Maschine nicht genau fräst. Ein Stempel, der nur wenig zu breit gerät, sitzt höher und füllt die Tasche nach dem Abhobeln womöglich nicht mehr.</translation>
+    </message>
+    <message>
+        <location filename="../../params.py" line="202"/>
+        <source>The cone of the V-bit is only {c:.2f} mm high (shank {s:.2f} mm), less than the cutting depth ({dep:.2f} mm): larger shank or less depth.</source>
+        <translation>Der Kegel des V-Bits ist nur {c:.2f} mm hoch (Schaft {s:.2f} mm), weniger als die Frästiefe ({dep:.2f} mm): grösserer Schaft oder weniger Tiefe.</translation>
     </message>
     <message>
         <location filename="../../core.py" line="360"/>
@@ -383,67 +403,67 @@ V-Bit-Bahnabstand: {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translat
         <translation>Die Schneidenhöhe des V-Bits ({ceh:.2f} mm) ist kleiner als die Frästiefe ({dep:.2f} mm).</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1306"/>
+        <location filename="../../core.py" line="1307"/>
         <source>{n} spot(s) of the graphic are too fine for the V-bit and are cut away ({a:.1f} mm²).</source>
         <translation>{n} Stelle(n) der Grafik sind zu fein für den V-Bit und werden weggeschnitten ({a:.1f} mm²).</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1308"/>
+        <location filename="../../core.py" line="1309"/>
         <source>{n} gap(s) in the graphic are narrower than the V-bit and are filled ({a:.1f} mm²).</source>
         <translation>{n} Lücke(n) in der Grafik sind schmaler als der V-Bit und werden gefüllt ({a:.1f} mm²).</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1327"/>
+        <location filename="../../core.py" line="1328"/>
         <source>{name} source geometry</source>
         <translation>{name} Quellgeometrie</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1361"/>
+        <location filename="../../core.py" line="1362"/>
         <source>{job}: unchanged (only the plug was recomputed)</source>
         <translation>{job}: unverändert (nur der Stempel wurde neu berechnet)</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1364"/>
+        <location filename="../../core.py" line="1365"/>
         <source>Computing {op} ...</source>
         <translation>Berechne {op} ...</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1369"/>
+        <location filename="../../core.py" line="1370"/>
         <source>{op}: no toolpaths - the cutter fits nowhere, operation deactivated</source>
         <translation>{op}: keine Bahnen – der Fräser passt nirgends hinein, Operation deaktiviert</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1375"/>
+        <location filename="../../core.py" line="1376"/>
         <source>Checking {job} ...</source>
         <translation>Prüfe {job} ...</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1394"/>
+        <location filename="../../core.py" line="1395"/>
         <source>G-code could not be written: {e}. The jobs are kept; create the G-code with Post Process.</source>
         <translation>Der G-Code konnte nicht geschrieben werden: {e}. Die Jobs bleiben erhalten; erstelle den G-Code wie gewohnt über Post Process.</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1412"/>
+        <location filename="../../core.py" line="1413"/>
         <source>{a:g}°, tip {t:g} mm</source>
         <translation>{a:g}°, Spitze {t:g} mm</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1414"/>
+        <location filename="../../core.py" line="1415"/>
         <source>none</source>
         <translation>keiner</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1418"/>
+        <location filename="../../core.py" line="1419"/>
         <source>Pocket {a:g} mm, plug {b:g} mm</source>
         <translation>Tasche {a:g} mm, Stempel {b:g} mm</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1420"/>
+        <location filename="../../core.py" line="1421"/>
         <source>Notes:</source>
         <translation>Hinweise:</translation>
     </message>
     <message>
-        <location filename="../../core.py" line="1428"/>
+        <location filename="../../core.py" line="1429"/>
         <source>Done in {s:.0f} s</source>
         <translation>Fertig in {s:.0f} s</translation>
     </message>
@@ -715,7 +735,7 @@ V-Bit-Bahnabstand {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translati
     </message>
     <message>
         <location filename="../../gui.py" line="1636"/>
-        <location filename="../../gui.py" line="2455"/>
+        <location filename="../../gui.py" line="2460"/>
         <source>Plug smaller per side</source>
         <translation>Stempel kleiner je Seite</translation>
     </message>
@@ -1461,24 +1481,29 @@ V-Bit-Bahnabstand {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translati
         <translation>SVG nicht lesbar: {e}</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2432"/>
+        <location filename="../../gui.py" line="2436"/>
+        <source>Note: </source>
+        <translation>Hinweis: </translation>
+    </message>
+    <message>
+        <location filename="../../gui.py" line="2437"/>
         <source>Positioning holes: </source>
         <translation>Positionslöcher: </translation>
     </message>
     <message>
         <location filename="../../gui.py" line="1486"/>
-        <location filename="../../gui.py" line="2459"/>
-        <location filename="../../gui.py" line="2488"/>
+        <location filename="../../gui.py" line="2464"/>
+        <location filename="../../gui.py" line="2493"/>
         <source>Error: {e}</source>
         <translation>Fehler: {e}</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2454"/>
+        <location filename="../../gui.py" line="2459"/>
         <source>Plug larger per side</source>
         <translation>Stempel pro Seite grösser</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2496"/>
+        <location filename="../../gui.py" line="2501"/>
         <source>Logo {w:.1f} x {h:.1f} mm, computed in {s:.0f} s
 
 </source>
@@ -1487,7 +1512,7 @@ V-Bit-Bahnabstand {so:.0f} % (auto {sa} %), Restgrat max. {rg:.2f} mm</translati
 </translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2498"/>
+        <location filename="../../gui.py" line="2503"/>
         <source>
 
 Notes:
@@ -1498,7 +1523,7 @@ Hinweise:
 </translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2500"/>
+        <location filename="../../gui.py" line="2505"/>
         <source>
 
 You find the jobs in the tree under the inlay object. Origin, stock, tools and feed rates can be set there as usual - they are kept when updating. Create G-code as usual with Post Process.</source>
@@ -1507,32 +1532,32 @@ You find the jobs in the tree under the inlay object. Origin, stock, tools and f
 Die Jobs findest du im Baum unter dem Inlay-Objekt. Nullpunkt, Rohteil, Werkzeuge und Vorschübe kannst du dort wie gewohnt einstellen – sie bleiben beim Aktualisieren erhalten. G-Code wie gewohnt über Post Process erzeugen.</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2510"/>
+        <location filename="../../gui.py" line="2515"/>
         <source>The toolpath check found problems in: {jobs}</source>
         <translation>Die Prüfung der Fräsbahnen hat Probleme gefunden in: {jobs}</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2512"/>
+        <location filename="../../gui.py" line="2517"/>
         <source>These files already exist and would be replaced:</source>
         <translation>Diese Dateien gibt es schon, sie würden ersetzt:</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2514"/>
+        <location filename="../../gui.py" line="2519"/>
         <source>Write the G-code anyway?</source>
         <translation>G-Code trotzdem schreiben?</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2520"/>
+        <location filename="../../gui.py" line="2525"/>
         <source>G-code was not written.</source>
         <translation>Der G-Code wurde nicht geschrieben.</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2533"/>
+        <location filename="../../gui.py" line="2538"/>
         <source>The stored settings of this inlay cannot be read. The dialog shows the defaults; updating saves them.</source>
         <translation>Die gespeicherten Einstellungen dieses Inlays sind nicht lesbar. Der Dialog zeigt die Standardwerte; beim Aktualisieren werden sie gespeichert.</translation>
     </message>
     <message>
-        <location filename="../../gui.py" line="2569"/>
+        <location filename="../../gui.py" line="2574"/>
         <source>Edit V-Inlay ...</source>
         <translation>V-Inlay bearbeiten ...</translation>
     </message>

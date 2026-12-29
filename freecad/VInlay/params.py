@@ -18,7 +18,7 @@ DEFAULTS = dict(
     svg_path="",
     width=0.0,                 # 0 = original size
     origin="center",           # origin X/Y: "center" = board centre, "corner" = front left corner; Z0 = board surface
-    depth=2.0,                 # pocket depth D
+    depth=5.0,                 # pocket depth D (0.2", as usual for V-carve inlays); below DEPTH_NOTE a note
     glue_gap=0.5,              # glue gap g
     surface_gap=0.5,           # surface gap s
     fit_adjust=0.0,            # + = plug smaller (looser)
@@ -27,13 +27,13 @@ DEFAULTS = dict(
     female_board_margin=30.0,  # only for model/stock
     male_board_margin=30.0,
     female_board_thickness=20.0,
-    male_board_thickness=8.0,
+    male_board_thickness=12.0,  # plug height h (about D) plus a base for the positioning holes
     vbit_id="",                # "" = custom V-bit
     vbit_angle=30.0,
     vbit_tip=0.3,
     vbit_tip_measured=0.0,     # effective tip from the test groove; replaces vbit_tip in the calculation, 0 = not measured
     vbit_tip_measured_for="",  # the V-bit it was measured with (vbit_key); "" = documents of 0.3.1 and older
-    vbit_shank=3.175,          # shank diameter of the custom V-bit
+    vbit_shank=6.35,           # shank diameter of the custom V-bit (1/4": a 30 degree cone reaches 11 mm deep, 1/8" only 5.4 mm)
     rpm_v=18000, feed_v=800.0, plunge_v=150.0, stepdown_v=1.0, stepover_v=0.0,  # 0 = auto
     use_clear=True,
     clear_id="",               # "" = custom end mill
@@ -60,6 +60,8 @@ DEFAULTS = dict(
     pin_offset=0.0,            # hole centre from the logo corner, in X and in Y; 0 = middle of the saw zone
 )
 
+
+DEPTH_NOTE = 4.0  # below this pocket depth the plug sits so shallow that an inexact machine can spoil the fit
 
 # keys of the plug clearing tool -> keys under which the plug job uses it
 PLUG_CLEAR_KEYS = dict(clear_id="clear_id_m", clear_d="clear_d_m", rpm_c="rpm_cm", feed_c="feed_cm",
@@ -177,3 +179,26 @@ def fit_from_gap(p, gap):
 def tip_from_groove(p, width, depth=GROOVE_DEPTH):
     """Effective tip from the width of a groove of depth depth, measured at the top."""
     return max(0.0, width - 2 * depth * derive(p)["T"])
+
+
+def board_problems(p, d):
+    """Pocket or plug that do not fit into their boards (empty list = fine)."""
+    out = []
+    if p["make_female"] and p["depth"] >= p["female_board_thickness"] - 1e-9:
+        out.append(translate("VInlay", "The pocket ({v:.1f} mm) is as deep as the base board or deeper: base board thicker than {v:.1f} mm.").format(v=p["depth"]))
+    if p["make_male"] and d["h"] >= p["male_board_thickness"] - 1e-9:
+        out.append(translate("VInlay", "The plug ({v:.1f} mm high) does not fit into the plug board: plug board thicker than {v:.1f} mm.").format(v=d["h"]))
+    return out
+
+
+def depth_notes(p, d):
+    """Hints that do not stop the inlay: little depth reserve, V-bit cone too short."""
+    out = []
+    if p["depth"] < DEPTH_NOTE - 1e-9:
+        out.append(translate("VInlay", "Pocket depth below {r:.0f} mm: little reserve if the machine is not exact. A plug that comes out only slightly too wide sits higher and may no longer fill the pocket after planing.").format(r=DEPTH_NOTE))
+    if not p.get("vbit_id"):
+        reach = (p["vbit_shank"] - p["vbit_tip"]) / 2 / d["T"]
+        if reach < max(p["depth"], d["h"]) - 1e-6:
+            out.append(translate("VInlay", "The cone of the V-bit is only {c:.2f} mm high (shank {s:.2f} mm), less than the cutting depth ({dep:.2f} mm): larger shank or less depth.").format(
+                c=reach, s=p["vbit_shank"], dep=max(p["depth"], d["h"])))
+    return out

@@ -40,7 +40,7 @@ from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Pol
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .params import (DEFAULTS, FIT_RESERVE, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
+from .params import (DEFAULTS, DEPTH_NOTE, FIT_RESERVE, board_problems, depth_notes, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
                      chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, measured_tip, side_params, vbit_key,
                      tip_from_groove)
 from .pins import PIN_CLEAR, pin_offset, pin_positions, pin_gcode as _pin_gcode
@@ -1296,7 +1296,8 @@ def _create_or_update(p, setup, doc):
         ceh = (lib.get(p["vbit_id"]) or {}).get("CuttingEdgeHeight")
         if ceh and ceh < max(p["depth"], d["h"]) - 1e-6:
             warn.append(translate("VInlay", "The cutting edge height of the V-bit ({ceh:.2f} mm) is smaller than the cutting depth ({dep:.2f} mm).").format(ceh=ceh, dep=max(p['depth'], d['h'])))
-    probs = pin_problems(p, d)
+    warn += depth_notes(p, d)
+    probs = board_problems(p, d) + pin_problems(p, d)
     if probs:
         raise ValueError("\n".join(probs))
     pins = pin_positions(p, S.bounds) if p["pins"] else []

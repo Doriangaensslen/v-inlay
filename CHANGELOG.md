@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New defaults for more reserve on hobby machines: pocket depth 5 mm (was 2 mm; 0.2" is the usual
+  value for V-carve inlays), plug board 12 mm (was 8 mm), custom V-bit with a 1/4" shank
+  (6.35 mm, was 3.175 mm) so that its cone reaches deep enough. Settings you saved and existing
+  documents keep their values.
+- Note in the dialog and the report if the pocket is less than 4 mm deep: a plug that comes out
+  only slightly too wide sits higher and may no longer fill the pocket after planing.
+- Note if the cone of a custom V-bit is shorter than the cutting depth.
+- The dialog stops if the pocket is as deep as the base board, or the plug higher than the plug
+  board.
+
 ## 0.3.2
 
 Findings of the re-review in FreeCAD/Addons#264:

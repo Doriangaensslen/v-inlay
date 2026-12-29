@@ -11,7 +11,7 @@ from shapely import affinity
 import FreeCADGui as Gui
 
 from .core import (translate, _log_ignored, finish_export, discard_export, params_damaged, DEFAULTS, estimate_times, chipload, chipload_range,
-                        detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
+                        detail_changes, detail_hints, board_problems, depth_notes, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems,
                         effective, fit_from_play, fit_from_gap, tip_from_groove, make_groove_job, measured_tip, vbit_key,
                         FIT_STEP, FIT_RESERVE, GROOVE_DEPTH, GROOVE_LEN)
@@ -2428,8 +2428,13 @@ def make_dialog(params=None, update=False, svg_fallback=None):
             try:
                 p = effective(self.values())
                 d = derive(p)
-                probs = pin_problems(p, d)
-                self.info.setText(short_info(p, d) + ("\n" + translate("VInlay", "Positioning holes: ") + " ".join(probs) if probs else ""))
+                bprobs = board_problems(p, d)
+                probs = bprobs + pin_problems(p, d)
+                pprobs = probs[len(bprobs):]
+                notes = bprobs + depth_notes(p, d)
+                self.info.setText(short_info(p, d)
+                                  + "".join("\n" + translate("VInlay", "Note: ") + n for n in notes)
+                                  + ("\n" + translate("VInlay", "Positioning holes: ") + " ".join(pprobs) if pprobs else ""))
                 if hasattr(self, "lb_result"):
                     orig = self._orig()
                     self.lb_result.setText(f"= {p['width']:.1f} x {orig[1] * p['width'] / orig[0]:.1f} mm"

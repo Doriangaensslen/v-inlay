@@ -71,3 +71,26 @@ def test_measured_tip_belongs_to_its_vbit(params, p):
     assert params.measured_tip(dict(custom, vbit_angle=60.0)) == 0.0       # angle changed
     # documents of 0.3.1 and older have no owner: the measurement still applies there
     assert params.measured_tip(dict(p, vbit_tip_measured=0.21)) == 0.21
+
+
+def test_default_depth_has_reserve(params):
+    """Default pocket depth 5 mm; plug board, pins and the custom V-bit fit it."""
+    p = dict(params.DEFAULTS)
+    d = params.derive(p)
+    assert p["depth"] == 5.0 > params.DEPTH_NOTE
+    assert params.board_problems(p, d) == []
+    assert params.depth_notes(p, d) == []
+
+
+def test_depth_notes_and_board_problems(params):
+    p = dict(params.DEFAULTS, depth=3.0)
+    d = params.derive(p)
+    assert len(params.depth_notes(p, d)) == 1                         # below 4 mm: only a note
+    assert params.depth_notes(dict(params.DEFAULTS, depth=4.0), params.derive(dict(params.DEFAULTS, depth=4.0))) == []
+    thin = dict(params.DEFAULTS, male_board_thickness=5.0)
+    assert len(params.board_problems(thin, params.derive(thin))) == 1   # plug 5 mm high, board 5 mm
+    shallow_base = dict(params.DEFAULTS, female_board_thickness=5.0)
+    assert len(params.board_problems(shallow_base, params.derive(shallow_base))) == 1
+    small_shank = dict(params.DEFAULTS, vbit_shank=3.175, depth=6.0)
+    assert any("cone" in n for n in params.depth_notes(small_shank, params.derive(small_shank)))
+    assert not any("cone" in n for n in params.depth_notes(dict(small_shank, vbit_id="lib"), params.derive(small_shank)))
