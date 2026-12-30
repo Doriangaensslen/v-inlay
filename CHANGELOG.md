@@ -11,6 +11,12 @@
 - Note if the cone of a custom V-bit is shorter than the cutting depth.
 - The dialog stops if the pocket is as deep as the base board, or the plug higher than the plug
   board.
+- Second re-review (FreeCAD/Addons#264), finding E: if a tool of the inlay is not in the tool
+  library (a document from another computer), the dialog says so, and the "Measured tip" field shows
+  only what the calculation uses.
+- Finding F: CSS rules after an `@import` whose address contains `;` (Google Fonts) are applied.
+- Finding G: if the G-code cannot be copied into the output folder (read-only, full, gone), the jobs
+  are kept, the error is reported and the temporary folder is removed.
 
 ## 0.3.2
 

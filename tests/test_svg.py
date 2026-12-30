@@ -122,3 +122,13 @@ def test_css_after_charset_and_import(svg, tmp_path):
     g, warn = svg.read_svg(_write(tmp_path, 'width="200mm" height="100mm" viewBox="0 0 200 100"', body))
     assert g.area == pytest.approx(100)
     assert not any("CSS" in w for w in warn)
+
+
+def test_css_after_import_with_semicolon_in_url(svg, tmp_path):
+    """Second re-review finding F: a ";" inside the @import address does not end the statement."""
+    body = ("<style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700'); "
+            "@import \"a;b.css\"; .a{fill:none}</style>"
+            '<rect class="a" x="0" y="0" width="200" height="100"/><rect x="0" y="0" width="10" height="10"/>')
+    g, warn = svg.read_svg(_write(tmp_path, 'width="200mm" height="100mm" viewBox="0 0 200 100"', body))
+    assert g.area == pytest.approx(100)
+    assert not any("CSS" in w for w in warn)

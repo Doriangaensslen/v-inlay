@@ -1138,15 +1138,18 @@ def prepare_export(to_export, outdir, prefix, post, check_bad=()):
 
 
 def finish_export(pending):
-    """Moves the prepared G-code files into the output folder (replacing files of the same name)."""
-    os.makedirs(pending["outdir"], exist_ok=True)
-    out = []
-    for f in pending["files"]:
-        dst = os.path.join(pending["outdir"], os.path.basename(f))
-        shutil.copyfile(f, dst)
-        out.append(dst)
-    discard_export(pending)
-    return out
+    """Moves the prepared G-code files into the output folder (replacing files of the same name).
+    The temporary folder is removed also when copying fails."""
+    try:
+        os.makedirs(pending["outdir"], exist_ok=True)
+        out = []
+        for f in pending["files"]:
+            dst = os.path.join(pending["outdir"], os.path.basename(f))
+            shutil.copyfile(f, dst)
+            out.append(dst)
+        return out
+    finally:
+        discard_export(pending)
 
 
 def discard_export(pending):
@@ -1389,13 +1392,13 @@ def _create_or_update(p, setup, doc):
         prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
         try:
             pending = prepare_export(to_export, outdir, prefix, p["post"], check_bad)
+            if not pending["check_bad"] and not pending["existing"]:
+                files = finish_export(pending)
+                pending = None
         except Exception as e:
-            # the post processor failed: keep the finished jobs, report it (re-review finding D)
+            # post processor or copying failed (folder read-only, full, gone): keep the finished jobs, report it
             App.Console.PrintError(traceback.format_exc())
             warn.append(translate("VInlay", "G-code could not be written: {e}. The jobs are kept; create the G-code with Post Process.").format(e=e))
-            pending = None
-        if pending and not pending["check_bad"] and not pending["existing"]:
-            files = finish_export(pending)
             pending = None
 
     # store the stated tip; the measured one is kept separately (vbit_tip_measured)
