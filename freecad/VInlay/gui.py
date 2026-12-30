@@ -5,13 +5,14 @@
 import json
 import math
 import os
+import traceback
 
 import FreeCAD as App
 from shapely import affinity
 import FreeCADGui as Gui
 
 from .core import (translate, _log_ignored, finish_export, discard_export, params_damaged, DEFAULTS, estimate_times, chipload, chipload_range,
-                        detail_changes, detail_hints, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
+                        detail_changes, detail_hints, board_problems, depth_notes, PREF_PATH, available_posts, available_machines, create_or_update, derive, get_params,
                         library_tools, read_svg, summary_text, pin_offset, pin_positions, pin_problems,
                         effective, fit_from_play, fit_from_gap, tip_from_groove, make_groove_job, measured_tip, vbit_key,
                         FIT_STEP, FIT_RESERVE, GROOVE_DEPTH, GROOVE_LEN)
@@ -2223,6 +2224,11 @@ def make_dialog(params=None, update=False, svg_fallback=None):
 
         def tool_changed(self, kind):
             combo_key, diam_key, sfx = self.TOOL_KEYS[kind]
+            if not getattr(self, "_loading", False) and getattr(self, "missing_tools", None):
+                gone = {"vbit": translate("VInlay", "V-bit"), "endmill": translate("VInlay", "clearing tool"),
+                        "endmill_m": translate("VInlay", "plug clearing tool")}[kind]
+                if gone in self.missing_tools:          # the user chose a tool for it
+                    self.missing_tools.remove(gone)
             lib = self.vlib if kind == "vbit" else self.elib
             i = self.w[combo_key].currentData()
             pr = {k: p for k, _, p in lib}.get(i)
@@ -2365,6 +2371,7 @@ def make_dialog(params=None, update=False, svg_fallback=None):
             if self.p.get("vbit_tip_measured", 0) > 0 and not self.p.get("vbit_tip_measured_for"):
                 # document of 0.3.1 or older: the measurement belongs to the V-bit stored with it
                 self.p["vbit_tip_measured_for"] = vbit_key(self._values_raw())
+            self._check_measured()          # the field shows what the calculation uses (re-review finding E)
             self.update_info()
 
         def _set_values(self, p):
@@ -2374,9 +2381,14 @@ def make_dialog(params=None, update=False, svg_fallback=None):
             self.w["use_clear"].setChecked(bool(p["use_clear"]))
             self.w["clear_same"].setChecked(bool(p.get("clear_same", True)))
             self._clear_visibility()
+            self.missing_tools = []
+            names = {"vbit_id": translate("VInlay", "V-bit"), "clear_id": translate("VInlay", "clearing tool"),
+                     "clear_id_m": translate("VInlay", "plug clearing tool")}
             for key, lib_key in (("vbit_combo", "vbit_id"), ("clear_combo", "clear_id"), ("clear_m_combo", "clear_id_m")):
                 cb = self.w[key]
                 idx = cb.findData(p[lib_key]) if p[lib_key] else 0
+                if p[lib_key] and idx < 0:
+                    self.missing_tools.append(names[lib_key])   # e.g. opened on another computer
                 cb.setCurrentIndex(max(0, idx))
             (self.rb_sel if p["source"] == "selection" else self.rb_svg).setChecked(True)
             self.ed_svg.setText(p["svg_path"])
@@ -2428,8 +2440,16 @@ def make_dialog(params=None, update=False, svg_fallback=None):
             try:
                 p = effective(self.values())
                 d = derive(p)
-                probs = pin_problems(p, d)
-                self.info.setText(short_info(p, d) + ("\n" + translate("VInlay", "Positioning holes: ") + " ".join(probs) if probs else ""))
+                bprobs = board_problems(p, d)
+                probs = bprobs + pin_problems(p, d)
+                pprobs = probs[len(bprobs):]
+                notes = bprobs + depth_notes(p, d)
+                if getattr(self, "missing_tools", None):
+                    notes.append(translate("VInlay", "Not in the tool library: {tools}. The stored values are used as a custom tool; a measured tip of a missing V-bit no longer applies.").format(
+                        tools=", ".join(self.missing_tools)))
+                self.info.setText(short_info(p, d)
+                                  + "".join("\n" + translate("VInlay", "Note: ") + n for n in notes)
+                                  + ("\n" + translate("VInlay", "Positioning holes: ") + " ".join(pprobs) if pprobs else ""))
                 if hasattr(self, "lb_result"):
                     orig = self._orig()
                     self.lb_result.setText(f"= {p['width']:.1f} x {orig[1] * p['width'] / orig[0]:.1f} mm"
@@ -2515,7 +2535,14 @@ def _confirm_export(pending, res):
     ans = QtWidgets.QMessageBox.question(Gui.getMainWindow(), "V-Inlay", msg,
                                          QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
     if ans == QtWidgets.QMessageBox.Yes:
-        return finish_export(pending)
+        try:
+            return finish_export(pending)
+        except Exception as e:
+            App.Console.PrintError(traceback.format_exc())
+            msg = translate("VInlay", "G-code could not be written: {e}. The jobs are kept; create the G-code with Post Process.").format(e=e)
+            res["warnings"].append(msg)
+            QtWidgets.QMessageBox.warning(Gui.getMainWindow(), "V-Inlay", msg)
+            return []
     discard_export(pending)
     res["warnings"].append(translate("VInlay", "G-code was not written."))
     return []

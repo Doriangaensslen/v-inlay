@@ -110,7 +110,8 @@ def _css_rules(root):
             continue
         text = re.sub(r"/\*.*?\*/", "", "".join(el.itertext()), flags=re.S)
         text = text.replace("<![CDATA[", "").replace("]]>", "")
-        text = re.sub(r"@[\w-]+[^;{}]*;", "", text)   # @charset, @import ...: statements without a block
+        # @charset, @import ...: statements without a block; a ";" inside quotes or url(...) does not end them
+        text = re.sub(r"""@[\w-]+(?:"[^"]*"|'[^']*'|url\([^)]*\)|[^;{}"'])*;""", "", text)
         for sels, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
             decls = {k: v for k, v in _parse_decls(body).items() if k in _STYLE_KEYS}
             for sel in sels.split(","):

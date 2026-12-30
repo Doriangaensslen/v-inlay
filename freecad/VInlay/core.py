@@ -40,7 +40,7 @@ from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Pol
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .params import (DEFAULTS, FIT_RESERVE, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
+from .params import (DEFAULTS, DEPTH_NOTE, FIT_RESERVE, board_problems, depth_notes, FIT_STEP, GROOVE_DEPTH, GROOVE_LEN, PLUG_CLEAR_KEYS,  # noqa: F401
                      chipload, chipload_range, derive, effective, fit_from_gap, fit_from_play, measured_tip, side_params, vbit_key,
                      tip_from_groove)
 from .pins import PIN_CLEAR, pin_offset, pin_positions, pin_gcode as _pin_gcode
@@ -1138,15 +1138,18 @@ def prepare_export(to_export, outdir, prefix, post, check_bad=()):
 
 
 def finish_export(pending):
-    """Moves the prepared G-code files into the output folder (replacing files of the same name)."""
-    os.makedirs(pending["outdir"], exist_ok=True)
-    out = []
-    for f in pending["files"]:
-        dst = os.path.join(pending["outdir"], os.path.basename(f))
-        shutil.copyfile(f, dst)
-        out.append(dst)
-    discard_export(pending)
-    return out
+    """Moves the prepared G-code files into the output folder (replacing files of the same name).
+    The temporary folder is removed also when copying fails."""
+    try:
+        os.makedirs(pending["outdir"], exist_ok=True)
+        out = []
+        for f in pending["files"]:
+            dst = os.path.join(pending["outdir"], os.path.basename(f))
+            shutil.copyfile(f, dst)
+            out.append(dst)
+        return out
+    finally:
+        discard_export(pending)
 
 
 def discard_export(pending):
@@ -1296,7 +1299,8 @@ def _create_or_update(p, setup, doc):
         ceh = (lib.get(p["vbit_id"]) or {}).get("CuttingEdgeHeight")
         if ceh and ceh < max(p["depth"], d["h"]) - 1e-6:
             warn.append(translate("VInlay", "The cutting edge height of the V-bit ({ceh:.2f} mm) is smaller than the cutting depth ({dep:.2f} mm).").format(ceh=ceh, dep=max(p['depth'], d['h'])))
-    probs = pin_problems(p, d)
+    warn += depth_notes(p, d)
+    probs = board_problems(p, d) + pin_problems(p, d)
     if probs:
         raise ValueError("\n".join(probs))
     pins = pin_positions(p, S.bounds) if p["pins"] else []
@@ -1388,13 +1392,13 @@ def _create_or_update(p, setup, doc):
         prefix = p["prefix"] or (re.sub(r"\W+", "_", setup.Label) + "_")
         try:
             pending = prepare_export(to_export, outdir, prefix, p["post"], check_bad)
+            if not pending["check_bad"] and not pending["existing"]:
+                files = finish_export(pending)
+                pending = None
         except Exception as e:
-            # the post processor failed: keep the finished jobs, report it (re-review finding D)
+            # post processor or copying failed (folder read-only, full, gone): keep the finished jobs, report it
             App.Console.PrintError(traceback.format_exc())
             warn.append(translate("VInlay", "G-code could not be written: {e}. The jobs are kept; create the G-code with Post Process.").format(e=e))
-            pending = None
-        if pending and not pending["check_bad"] and not pending["existing"]:
-            files = finish_export(pending)
             pending = None
 
     # store the stated tip; the measured one is kept separately (vbit_tip_measured)
