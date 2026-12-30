@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3
 
 - New defaults for more reserve on hobby machines: pocket depth 5 mm (was 2 mm; 0.2" is the usual
   value for V-carve inlays), plug board 12 mm (was 8 mm), custom V-bit with a 1/4" shank
